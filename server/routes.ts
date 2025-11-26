@@ -1169,40 +1169,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Finalize message cost when delivered (only for outbound messages)
         if (statusPTBR === 'entregue' && message.direction === 'OUT') {
           try {
-            // Idempotency guard: Skip if cost already finalized
-            if (message.costFinalizedAt) {
+            // CRITICAL: Use send time (sentAt or createdAt) as reference, not delivery time
+            // This ensures CSW is evaluated at the moment the message was sent
+            const referenceTimestamp = message.sentAt || new Date(message.createdAt);
+
+            // Calculate final cost based on template category and CSW at send time
+            const finalPricing = await pricingEngine.calculateMessageCost(
+              message.direction,
+              message.templateCategory,
+              message.departmentId,
+              message.contactPhone,
+              referenceTimestamp
+            );
+
+            // Get current exchange rate
+            const exchangeRate = await getUSDtoBRL();
+
+            // ATOMIC UPDATE: Only updates if costFinalizedAt is NULL
+            // This prevents double-charging even with duplicate/concurrent webhooks
+            const result = await storage.setMessagePricing(message.id, {
+              costCents: finalPricing.costCents,
+              isFreeMessage: finalPricing.isFreeMessage ? 1 : 0,
+              templateCategory: message.templateCategory,
+              exchangeRateBRL: exchangeRate.toFixed(4),
+              costFinalizedAt: new Date(),
+            });
+
+            if (result.success) {
               Logger.info(
-                `Message ${message.id} cost already finalized at ${message.costFinalizedAt.toISOString()}, skipping to prevent double-charging`,
+                `Message ${message.id} finalized: cost=${finalPricing.costCents} cents, free=${finalPricing.isFreeMessage}, ref=${referenceTimestamp.toISOString()}`,
                 message.departmentId
               );
             } else {
-              // CRITICAL: Use send time (sentAt or createdAt) as reference, not delivery time
-              // This ensures CSW is evaluated at the moment the message was sent
-              const referenceTimestamp = message.sentAt || new Date(message.createdAt);
-
-              // Calculate final cost based on template category and CSW at send time
-              const finalPricing = await pricingEngine.calculateMessageCost(
-                message.direction,
-                message.templateCategory,
-                message.departmentId,
-                message.contactPhone,
-                referenceTimestamp
-              );
-
-              // Get current exchange rate
-              const exchangeRate = await getUSDtoBRL();
-
-              // Update message with final pricing (one-time only)
-              await storage.setMessagePricing(message.id, {
-                costCents: finalPricing.costCents,
-                isFreeMessage: finalPricing.isFreeMessage ? 1 : 0,
-                templateCategory: message.templateCategory,
-                exchangeRateBRL: exchangeRate.toFixed(4),
-                costFinalizedAt: new Date(),
-              });
-
               Logger.info(
-                `Message ${message.id} finalized: cost=${finalPricing.costCents} cents, free=${finalPricing.isFreeMessage}, ref=${referenceTimestamp.toISOString()}`,
+                `Message ${message.id} cost already finalized by concurrent process, skipping to prevent double-charging`,
                 message.departmentId
               );
             }

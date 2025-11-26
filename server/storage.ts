@@ -18,7 +18,7 @@ import {
   type DepartmentWithApiKey,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, isNull, isNotNull } from "drizzle-orm";
 import bcrypt from "bcrypt";
 import { nanoid } from "nanoid";
 import crypto from "crypto";
@@ -93,7 +93,7 @@ export interface IStorage {
       exchangeRateBRL?: string | null;
       costFinalizedAt?: Date;
     }
-  ): Promise<CentralMessage | undefined>;
+  ): Promise<{ success: boolean; message?: CentralMessage }>;
   updateMessageStatus(
     id: string, 
     status: CentralMessage['status'],
@@ -367,7 +367,7 @@ export class DatabaseStorage implements IStorage {
   ): Promise<number> {
     // Use DB aggregation for efficient monthly spending calculation
     // ONLY count DELIVERED messages (status='entregue') per Meta's billing model
-    // Queued, sent, or failed messages are NOT charged
+    // CRITICAL: Also filter by costFinalizedAt IS NOT NULL to avoid counting non-finalized estimates
     const result = await db
       .select({ total: sql<number>`COALESCE(SUM(${centralMessages.costCents}), 0)` })
       .from(centralMessages)
@@ -377,7 +377,8 @@ export class DatabaseStorage implements IStorage {
           sql`${centralMessages.createdAt} >= ${startDate.toISOString()}`,
           sql`${centralMessages.createdAt} <= ${endDate.toISOString()}`,
           eq(centralMessages.status, 'entregue'), // Only count delivered messages
-          eq(centralMessages.direction, 'OUT') // Only outbound messages are charged
+          eq(centralMessages.direction, 'OUT'), // Only outbound messages are charged
+          isNotNull(centralMessages.costFinalizedAt) // Only finalized costs (prevents counting non-finalized estimates)
         )
       );
 
@@ -457,14 +458,24 @@ export class DatabaseStorage implements IStorage {
       exchangeRateBRL?: string | null;
       costFinalizedAt?: Date;
     }
-  ): Promise<CentralMessage | undefined> {
+  ): Promise<{ success: boolean; message?: CentralMessage }> {
+    // CRITICAL: Atomic update with idempotency guard
+    // Only update if costFinalizedAt is NULL to prevent double-charging
     const [updated] = await db
       .update(centralMessages)
       .set(pricing)
-      .where(eq(centralMessages.id, id))
+      .where(
+        and(
+          eq(centralMessages.id, id),
+          isNull(centralMessages.costFinalizedAt)
+        )
+      )
       .returning();
     
-    return updated || undefined;
+    return {
+      success: !!updated,
+      message: updated
+    };
   }
 
   // ========== API LOGS OPERATIONS ==========
