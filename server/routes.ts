@@ -6,6 +6,7 @@ import { requestLogger, auditLogger, errorHandler, notFoundHandler, Logger } fro
 import { queueManager } from "./services/queue-manager";
 import { metaWrapper } from "./services/meta-wrapper";
 import { BudgetManager } from "./services/budget-manager";
+import { getUSDtoBRL } from "./services/exchange-rate";
 import { 
   insertDepartmentSchema, 
   insertChannelSchema, 
@@ -16,6 +17,24 @@ import {
   type SendMessageResponse,
 } from "@shared/schema";
 import { z } from "zod";
+
+/**
+ * Map Meta API status (English) to Portuguese BR
+ */
+function mapMetaStatusToPTBR(metaStatus: string): 'pendente' | 'enviada' | 'entregue' | 'lida' | 'falhou' {
+  const statusMap: Record<string, 'pendente' | 'enviada' | 'entregue' | 'lida' | 'falhou'> = {
+    'queued': 'pendente',
+    'sent': 'enviada',
+    'delivered': 'entregue',
+    'read': 'lida',
+    'failed': 'falhou',
+    // Meta API sometimes uses these:
+    'pending': 'pendente',
+    'error': 'falhou',
+  };
+  
+  return statusMap[metaStatus.toLowerCase()] || 'falhou';
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -489,8 +508,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Calculate message cost
+      // Calculate message cost (already in BRL)
       const messageCost = budgetManager.calculateMessageCost(messageData.type);
+
+      // Get current USD->BRL exchange rate for audit trail
+      const currentExchangeRate = await getUSDtoBRL();
 
       // Check budget before processing message
       const budgetCheck = await budgetManager.checkBudget(departmentId, messageCost);
@@ -519,13 +541,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         departmentId: departmentId,
         contactPhone: messageData.to,
         direction: 'OUT',
-        status: 'queued',
+        status: 'pendente',
         content: messageData.content || null,
         messageType: messageData.type,
         templateName: messageData.templateName || null,
         templateVariables: messageData.templateVariables as any,
         metadata: messageData.metadata as any,
-        costCents: messageCost, // Track cost for budget
+        costCents: messageCost, // Track cost for budget (in BRL cents)
+        exchangeRateBRL: currentExchangeRate.toFixed(4), // USD->BRL rate for audit
         metaMessageId: null,
         errorMessage: null,
         sentAt: null,
@@ -1004,7 +1027,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           messageType: webhookEvent.messageType || 'text',
           content: webhookEvent.content || '',
           metaMessageId: webhookEvent.messageId,
-          status: 'delivered',
+          status: 'entregue',
           metadata: webhookEvent.metadata,
         });
 
@@ -1081,10 +1104,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.sendStatus(200);
         }
 
+        // Map Meta API status (English) to Portuguese BR
+        const statusPTBR = mapMetaStatusToPTBR(webhookEvent.status!);
+        
         // Update message status with Meta-provided timestamp and error details
         await storage.updateMessageStatus(
           message.id, 
-          webhookEvent.status!,
+          statusPTBR,
           undefined,
           webhookEvent.timestamp,
           webhookEvent.errorMessage,
@@ -1224,7 +1250,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // Mark message as failed in database (don't throw - this prevents webhook from being needed)
             await storage.updateMessageStatus(
               messageId, 
-              'failed',
+              'falhou',
               undefined,
               new Date(),
               errorMessage,

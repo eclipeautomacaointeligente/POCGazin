@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, FileText, LogOut, Phone, Settings, BarChart3 } from "lucide-react";
+import { MessageSquare, FileText, LogOut, Phone, Settings, BarChart3, Building2, Radio } from "lucide-react";
 import type { Channel } from "@shared/schema";
 
 interface AppSidebarProps {
@@ -46,6 +46,14 @@ export function AppSidebar({ selectedChannelId, onChannelChange }: AppSidebarPro
     { title: "Mensagens", url: "/", icon: MessageSquare },
     { title: "Templates", url: "/templates", icon: FileText },
     { title: "Analytics", url: "/analytics", icon: BarChart3 },
+  ];
+
+  const adminItems = [
+    { title: "Departamentos", url: "/admin/departments", icon: Building2 },
+    { title: "Canais", url: "/admin/channels", icon: Radio },
+  ];
+
+  const settingsItems = [
     { title: "Configurações", url: "/settings", icon: Settings },
   ];
 
@@ -124,6 +132,42 @@ export function AppSidebar({ selectedChannelId, onChannelChange }: AppSidebarPro
           <SidebarGroupContent>
             <SidebarMenu>
               {menuItems.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton asChild isActive={location === item.url}>
+                    <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                      <item.icon className="h-4 w-4" />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Administração</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {adminItems.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton asChild isActive={location === item.url}>
+                    <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
+                      <item.icon className="h-4 w-4" />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Sistema</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {settingsItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={location === item.url}>
                     <Link href={item.url} data-testid={`link-${item.title.toLowerCase()}`}>
