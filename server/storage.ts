@@ -352,7 +352,8 @@ export class DatabaseStorage implements IStorage {
     status: CentralMessage['status'],
     metaMessageId?: string,
     statusTimestamp?: Date,
-    errorMessage?: string
+    errorMessage?: string,
+    errorCode?: string
   ): Promise<CentralMessage | undefined> {
     const updateData: any = { status };
     
@@ -362,6 +363,10 @@ export class DatabaseStorage implements IStorage {
     
     if (errorMessage) {
       updateData.errorMessage = errorMessage;
+    }
+
+    if (errorCode) {
+      updateData.errorCode = errorCode;
     }
 
     // Use provided timestamp or current time

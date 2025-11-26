@@ -10,8 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { Send, MessageSquare, FileText, Clock, Check, CheckCheck, AlertCircle, Phone } from "lucide-react";
+import { Send, MessageSquare, FileText, Clock, Check, CheckCheck, AlertCircle, Phone, Info } from "lucide-react";
 import type { CentralMessage, MessageTemplate } from "@shared/schema";
 
 interface MessagingPageProps {
@@ -367,6 +368,34 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
 function MessageCard({ message }: { message: CentralMessage }) {
   const isOutbound = message.direction === 'OUT';
   
+  const getErrorInfo = () => {
+    if (message.status !== 'failed' || !message.errorCode) return null;
+    
+    const errorMap: Record<string, { title: string; description: string }> = {
+      '131047': {
+        title: 'Reengajamento Necessário',
+        description: 'O usuário precisa iniciar uma conversa primeiro ou responder sua última mensagem antes de receber novas mensagens.',
+      },
+      '131049': {
+        title: 'Limite do WhatsApp',
+        description: 'O WhatsApp bloqueou esta mensagem para manter a qualidade do ecossistema. Aguarde o usuário iniciar contato.',
+      },
+      '132001': {
+        title: 'Template Não Encontrado',
+        description: 'O template especificado não existe ou não está aprovado no WhatsApp Business Manager.',
+      },
+    };
+
+    const errorInfo = errorMap[message.errorCode] || {
+      title: `Erro ${message.errorCode}`,
+      description: message.errorMessage || 'Erro desconhecido ao enviar mensagem.',
+    };
+
+    return errorInfo;
+  };
+
+  const errorInfo = getErrorInfo();
+  
   return (
     <Card 
       className={`${isOutbound ? 'ml-auto' : 'mr-auto'} max-w-2xl`}
@@ -394,6 +423,22 @@ function MessageCard({ message }: { message: CentralMessage }) {
               <span>{formatDate(message.createdAt)}</span>
               <StatusIcon status={message.status} />
               <span className="capitalize">{message.status}</span>
+              {errorInfo && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Info className="h-3.5 w-3.5 text-red-500 cursor-help" data-testid="icon-error-info" />
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs" side="top">
+                    <div className="space-y-1">
+                      <p className="font-semibold">{errorInfo.title}</p>
+                      <p className="text-xs text-muted-foreground">{errorInfo.description}</p>
+                      {message.errorCode && (
+                        <p className="text-xs font-mono mt-2 opacity-70">Código: {message.errorCode}</p>
+                      )}
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
           </div>
         </div>

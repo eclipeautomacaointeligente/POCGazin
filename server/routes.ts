@@ -981,7 +981,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           webhookEvent.status!,
           undefined,
           webhookEvent.timestamp,
-          webhookEvent.errorMessage
+          webhookEvent.errorMessage,
+          webhookEvent.errorCode
         );
 
         if (webhookEvent.errorMessage) {
@@ -1099,14 +1100,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
             Logger.info(`Message sent successfully: ${messageId} (${wamid})`, dept.id);
 
           } catch (error) {
-            // Extract error message from Meta API error
+            // Extract error message and code from Meta API error
             let errorMessage = 'Unknown error';
+            let errorCode: string | undefined;
             if (error instanceof Error) {
               errorMessage = error.message;
-              // Extract just the error description if it's a Meta API Error
+              // Extract error code and description if it's a Meta API Error
               const match = errorMessage.match(/Meta API Error \((\d+)\): (.+)/);
               if (match) {
-                errorMessage = `${match[1]}: ${match[2]}`;
+                errorCode = match[1];
+                errorMessage = match[2];
               }
             }
             
@@ -1118,7 +1121,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               'failed',
               undefined,
               new Date(),
-              errorMessage
+              errorMessage,
+              errorCode
             );
 
             // Don't throw - we've already persisted the failure status

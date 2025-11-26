@@ -70,6 +70,7 @@ export const centralMessages = pgTable("central_messages", {
   metaMessageId: text("meta_message_id"), // wamid from Meta
   metadata: jsonb("metadata"), // custom data from client system (e.g., boleto_id)
   errorMessage: text("error_message"), // if status is failed
+  errorCode: text("error_code"), // error code from Meta API (e.g., 131047)
   costCents: integer("cost_cents").default(0), // cost in cents (for budget tracking)
   sentAt: timestamp("sent_at"),
   deliveredAt: timestamp("delivered_at"),
