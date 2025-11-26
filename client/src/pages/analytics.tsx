@@ -450,7 +450,9 @@ export default function Analytics() {
                     <TableRow>
                       <TableHead>Data/Hora</TableHead>
                       <TableHead>Destinatário</TableHead>
+                      <TableHead>Direção</TableHead>
                       <TableHead>Tipo</TableHead>
+                      <TableHead>Categoria</TableHead>
                       <TableHead>Conteúdo</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Custo</TableHead>
@@ -459,7 +461,7 @@ export default function Analytics() {
                   <TableBody>
                     {paginatedMessages.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center text-muted-foreground">
+                        <TableCell colSpan={8} className="text-center text-muted-foreground">
                           Nenhuma mensagem encontrada
                         </TableCell>
                       </TableRow>
@@ -469,9 +471,43 @@ export default function Analytics() {
                           <TableCell className="text-sm">{format(new Date(msg.createdAt), "dd/MM/yy HH:mm")}</TableCell>
                           <TableCell className="font-mono text-sm">{msg.contactPhone}</TableCell>
                           <TableCell>
+                            <Badge 
+                              variant={msg.direction === "IN" ? "secondary" : "outline"} 
+                              className="text-xs"
+                            >
+                              {msg.direction === "IN" ? "Entrada" : "Saída"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
                             <Badge variant="outline" className="text-xs">
                               {msg.messageType}
                             </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {msg.templateCategory ? (
+                              <Badge 
+                                variant="secondary"
+                                className="text-xs"
+                                style={{
+                                  backgroundColor: msg.templateCategory === "MARKETING" ? "#fbbf2420" : 
+                                                  msg.templateCategory === "UTILITY" ? "#3b82f620" : 
+                                                  "#10b98120",
+                                  color: msg.templateCategory === "MARKETING" ? "#f59e0b" : 
+                                        msg.templateCategory === "UTILITY" ? "#3b82f6" : 
+                                        "#10b981",
+                                  borderColor: msg.templateCategory === "MARKETING" ? "#f59e0b" : 
+                                              msg.templateCategory === "UTILITY" ? "#3b82f6" : 
+                                              "#10b981",
+                                }}
+                              >
+                                {msg.templateCategory === "MARKETING" ? "Marketing" :
+                                 msg.templateCategory === "UTILITY" ? "Utilidade" :
+                                 msg.templateCategory === "AUTHENTICATION" ? "Autenticação" :
+                                 msg.templateCategory}
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">-</span>
+                            )}
                           </TableCell>
                           <TableCell className="max-w-xs truncate text-sm">
                             {msg.content || <span className="text-muted-foreground">Template</span>}
@@ -493,7 +529,13 @@ export default function Analytics() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-sm">
-                            {msg.costCents ? `R$ ${(msg.costCents / 100).toFixed(4)}` : "-"}
+                            {msg.isFreeMessage === 1 ? (
+                              <span className="text-green-600 font-medium">Gratuito</span>
+                            ) : msg.costCents !== null && msg.costCents !== undefined ? (
+                              `R$ ${(msg.costCents / 100).toFixed(4)}`
+                            ) : (
+                              <span className="text-muted-foreground">-</span>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))
