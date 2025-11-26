@@ -1,0 +1,234 @@
+# NexusCore Enterprise Gateway
+
+## Overview
+WhatsApp Business API Gateway with multi-tenant architecture. Each department gets isolated API keys, phone numbers (channels), and message management.
+
+## Recent Changes (November 26, 2025)
+- ✅ **Security Enhancement**: ADMIN_API_KEY now mandatory with fail-fast validation on startup (minimum 32 characters)
+- ✅ **Performance Optimization**: Added SHA-256 fingerprint column to departments table for O(1) API key lookup
+- ✅ **Index Optimization**: Created index on apiKeyFingerprint column to prevent full table scans
+- ✅ **Database Schema**: All tables created with proper relationships and indexes
+- ✅ **Authentication System**: API Key validation with bcrypt hashing + SHA-256 fingerprint lookup
+- ✅ **Queue System**: BullMQ with Redis, fallback to synchronous processing when Redis unavailable
+
+## Project Architecture
+
+### Database Schema (Drizzle ORM)
+```
+departments (Multi-tenant isolation)
+├── id (serial)
+├── name
+├── apiKeyHash (bcrypt hashed)
+├── apiKeyFingerprint (SHA-256 for fast lookup) [INDEXED]
+└── isActive
+
+channels (Phone numbers per department)
+├── id (serial)
+├── departmentId → departments.id
+├── phoneNumber (unique)
+├── metaBusinessAccountId
+├── metaPhoneNumberId
+└── isActive
+
+centralMessages (Unified message log)
+├── id (serial)
+├── departmentId → departments.id
+├── channelId → channels.id
+├── direction (inbound/outbound)
+├── waId (WhatsApp ID)
+├── messageType
+├── messageBody
+├── metaMessageId
+├── status (queued/sent/delivered/failed)
+└── timestamps
+
+apiLogs (Audit trail)
+├── id (serial)
+├── departmentId → departments.id
+├── endpoint
+├── method
+├── statusCode
+├── responseTime
+└── timestamp
+```
+
+### API Endpoints
+
+#### Admin Endpoints (X-Nexus-Admin-Token required)
+```
+POST   /api/v1/admin/departments          Create department (returns API key once)
+GET    /api/v1/admin/departments          List all departments
+GET    /api/v1/admin/departments/:id      Get department details
+PATCH  /api/v1/admin/departments/:id      Update department
+DELETE /api/v1/admin/departments/:id      Delete department
+```
+
+#### Department Endpoints (X-Nexus-Token required)
+```
+POST   /api/v1/channels                   Create channel
+GET    /api/v1/channels                   List my channels
+GET    /api/v1/channels/:id               Get channel details
+PATCH  /api/v1/channels/:id               Update channel
+DELETE /api/v1/channels/:id               Delete channel
+
+POST   /api/v1/send                       Send WhatsApp message
+GET    /api/v1/messages                   List my messages
+GET    /api/v1/messages/:id               Get message details
+
+POST   /api/v1/webhooks/meta              Receive Meta webhooks
+```
+
+### Authentication Flow
+
+1. **Admin Authentication**: 
+   - Header: `X-Nexus-Admin-Token: <ADMIN_API_KEY>`
+   - Used for: Department management
+   - Validated against env var ADMIN_API_KEY
+
+2. **Department Authentication**:
+   - Header: `X-Nexus-Token: sk_department_xxxxx`
+   - Lookup: SHA-256 fingerprint → indexed query → single bcrypt compare
+   - Injects: `req.departmentId` for resource isolation
+
+### Security Features
+
+- **API Key Generation**: Format `sk_{department_slug}_{32_char_nanoid}`
+- **Storage**: bcrypt hash (12 rounds) + SHA-256 fingerprint for fast lookup
+- **Lookup Performance**: O(1) indexed fingerprint lookup before bcrypt verification
+- **Resource Isolation**: Middleware ensures departments only access their data
+- **Audit Logging**: All API requests logged to apiLogs table
+- **Admin Key Validation**: Server fails to start without ADMIN_API_KEY (min 32 chars)
+
+### Queue System (BullMQ + Redis)
+
+```typescript
+// Graceful fallback when Redis unavailable
+if (redisAvailable) {
+  await messageQueue.add('send-message', payload);
+} else {
+  await processMessageSynchronously(payload);
+}
+```
+
+**Workers**: Auto-initialized on startup for all active departments
+**Processing**: Async via Redis or synchronous fallback
+
+### Services
+
+**MetaWrapper** (`server/services/meta-wrapper.ts`)
+- Abstracts WhatsApp Business API complexity
+- Handles message formatting and API calls
+- Prepared for future Meta API integration
+
+**QueueManager** (`server/services/queue-manager.ts`)
+- BullMQ integration with department-specific workers
+- Automatic fallback to synchronous processing
+- Error handling and retry logic
+
+## Environment Variables
+
+### Required
+```bash
+ADMIN_API_KEY=<minimum_32_characters>  # Critical security requirement
+DATABASE_URL=<postgres_connection>      # Auto-configured by Replit
+```
+
+### Optional
+```bash
+REDIS_URL=<redis_connection>           # For queue system (graceful fallback)
+META_API_VERSION=v21.0                 # WhatsApp API version
+```
+
+## Development Setup
+
+```bash
+# Install dependencies
+npm install
+
+# Push schema to database
+npm run db:push
+
+# Start development server
+npm run dev
+```
+
+## Testing Flow
+
+1. **Create Department** (Admin):
+```bash
+curl -X POST http://localhost:5000/api/v1/admin/departments \
+  -H "X-Nexus-Admin-Token: your_admin_key" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Sales Department","description":"Sales team"}'
+
+# Response includes API key (shown only once!)
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "name": "Sales Department",
+    "apiKey": "sk_sales_department_abc123..."
+  }
+}
+```
+
+2. **Create Channel** (Department):
+```bash
+curl -X POST http://localhost:5000/api/v1/channels \
+  -H "X-Nexus-Token: sk_sales_department_abc123..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phoneNumber": "+5511999999999",
+    "metaBusinessAccountId": "123456",
+    "metaPhoneNumberId": "789012"
+  }'
+```
+
+3. **Send Message** (Department):
+```bash
+curl -X POST http://localhost:5000/api/v1/send \
+  -H "X-Nexus-Token: sk_sales_department_abc123..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "channelId": 1,
+    "to": "+5511888888888",
+    "type": "text",
+    "text": {"body": "Hello from NexusCore!"}
+  }'
+```
+
+## Key Design Decisions
+
+1. **SHA-256 Fingerprint**: Prevents O(n) table scans during auth, enables O(1) indexed lookup
+2. **Bcrypt + Fingerprint**: Combines fast lookup (SHA-256) with secure verification (bcrypt)
+3. **Department Isolation**: Middleware-enforced at every endpoint
+4. **Queue Fallback**: Graceful degradation when Redis unavailable (Replit limitation)
+5. **Fail-Fast Security**: Server won't start without ADMIN_API_KEY configured properly
+
+## Tech Stack
+
+- **Runtime**: Node.js + TypeScript
+- **Framework**: Express.js
+- **Database**: PostgreSQL (Neon)
+- **ORM**: Drizzle ORM
+- **Queue**: BullMQ + Redis (with fallback)
+- **Auth**: bcrypt + SHA-256 fingerprinting
+- **Validation**: Zod schemas
+
+## Production Deployment
+
+1. Set environment variables (especially ADMIN_API_KEY)
+2. Ensure PostgreSQL database is available
+3. Run `npm run db:push` to sync schema
+4. Configure Redis for optimal queue performance (optional)
+5. Start server with `npm start`
+
+## Future Enhancements
+
+- [ ] Meta WhatsApp Business API integration
+- [ ] Webhook signature validation
+- [ ] Rate limiting per department
+- [ ] Message templates management
+- [ ] Analytics dashboard
+- [ ] Multi-language support
+- [ ] WebSocket for real-time updates
