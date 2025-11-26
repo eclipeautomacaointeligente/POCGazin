@@ -11,11 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import { Plus, Phone } from "lucide-react";
+import { Plus, Phone, Edit } from "lucide-react";
 import type { Channel, Department } from "@shared/schema";
 
 export default function AdminChannels() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState<string>("");
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const { toast } = useToast();
@@ -87,6 +89,44 @@ export default function AdminChannels() {
     },
   });
 
+  // Edit channel mutation
+  const editMutation = useMutation({
+    mutationFn: async (data: {
+      id: string;
+      phoneNumber?: string;
+      metaPhoneId?: string;
+      metaWabaId?: string;
+      metaToken?: string;
+    }) => {
+      await apiRequest(`/api/v1/admin/channels/${data.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          phoneNumber: data.phoneNumber,
+          metaPhoneId: data.metaPhoneId,
+          metaWabaId: data.metaWabaId,
+          metaToken: data.metaToken,
+        }),
+        useAdminAuth: true,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/v1/admin/channels"] });
+      setIsEditDialogOpen(false);
+      setEditingChannel(null);
+      toast({
+        title: "Canal atualizado!",
+        description: "As informações foram salvas com sucesso.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Erro ao atualizar canal",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   // Toggle active status
   const toggleActiveMutation = useMutation({
     mutationFn: async ({ id, isActive }: { id: string; isActive: number }) => {
@@ -123,6 +163,26 @@ export default function AdminChannels() {
       metaWabaId: formData.get("metaWabaId") as string,
       metaToken: formData.get("metaToken") as string,
     });
+  };
+
+  const handleEditSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editingChannel) return;
+
+    const formData = new FormData(e.currentTarget);
+
+    editMutation.mutate({
+      id: editingChannel.id,
+      phoneNumber: formData.get("phoneNumber") as string,
+      metaPhoneId: formData.get("metaPhoneId") as string,
+      metaWabaId: formData.get("metaWabaId") as string,
+      metaToken: formData.get("metaToken") as string,
+    });
+  };
+
+  const openEditDialog = (channel: Channel) => {
+    setEditingChannel(channel);
+    setIsEditDialogOpen(true);
   };
 
   const formatPhoneNumber = (phone: string) => {
@@ -339,15 +399,26 @@ export default function AdminChannels() {
                     </TableCell>
                     <TableCell>{new Date(channel.createdAt).toLocaleDateString("pt-BR")}</TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => toggleActiveMutation.mutate({ id: channel.id, isActive: channel.isActive })}
-                        disabled={toggleActiveMutation.isPending}
-                        data-testid={`button-toggle-${channel.id}`}
-                      >
-                        {channel.isActive ? "Desativar" : "Ativar"}
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEditDialog(channel)}
+                          data-testid={`button-edit-${channel.id}`}
+                        >
+                          <Edit className="w-4 h-4 mr-2" />
+                          Editar
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => toggleActiveMutation.mutate({ id: channel.id, isActive: channel.isActive })}
+                          disabled={toggleActiveMutation.isPending}
+                          data-testid={`button-toggle-${channel.id}`}
+                        >
+                          {channel.isActive ? "Desativar" : "Ativar"}
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -361,6 +432,105 @@ export default function AdminChannels() {
           )}
         </CardContent>
       </Card>
+
+      {/* Edit Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="max-w-2xl" data-testid="dialog-edit-channel">
+          <DialogHeader>
+            <DialogTitle>Editar Canal WhatsApp</DialogTitle>
+            <DialogDescription>
+              Atualize as informações do canal WhatsApp Business
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleEditSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-phoneNumber">Número de Telefone</Label>
+              <Input
+                id="edit-phoneNumber"
+                name="phoneNumber"
+                defaultValue={editingChannel?.phoneNumber}
+                placeholder="5543988725535"
+                required
+                data-testid="input-edit-phone-number"
+              />
+              <p className="text-xs text-muted-foreground">
+                Formato: código do país + DDD + número (somente números)
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="edit-metaPhoneId">Meta Phone Number ID</Label>
+                <Input
+                  id="edit-metaPhoneId"
+                  name="metaPhoneId"
+                  defaultValue={editingChannel?.metaPhoneId}
+                  placeholder="123456789012345"
+                  required
+                  data-testid="input-edit-meta-phone-id"
+                />
+                <p className="text-xs text-muted-foreground">
+                  ID do número na Meta Business
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="edit-metaWabaId">WhatsApp Business Account ID</Label>
+                <Input
+                  id="edit-metaWabaId"
+                  name="metaWabaId"
+                  defaultValue={editingChannel?.metaWabaId}
+                  placeholder="123456789012345"
+                  required
+                  data-testid="input-edit-meta-waba-id"
+                />
+                <p className="text-xs text-muted-foreground">
+                  ID da conta WABA na Meta
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="edit-metaToken">Access Token da Meta</Label>
+              <Input
+                id="edit-metaToken"
+                name="metaToken"
+                type="password"
+                defaultValue={editingChannel?.metaToken}
+                placeholder="EAAxxxx... (deixe vazio para manter o atual)"
+                data-testid="input-edit-meta-token"
+              />
+              <p className="text-xs text-muted-foreground">
+                Deixe vazio para manter o token atual
+              </p>
+            </div>
+
+            <div className="flex gap-2 pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsEditDialogOpen(false);
+                  setEditingChannel(null);
+                }}
+                className="flex-1"
+                data-testid="button-cancel-edit"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={editMutation.isPending}
+                className="flex-1"
+                data-testid="button-submit-edit-channel"
+              >
+                {editMutation.isPending ? "Salvando..." : "Salvar Alterações"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
