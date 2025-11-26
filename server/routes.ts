@@ -580,7 +580,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const response: SendMessageResponse = {
         success: true,
         messageId: message.id,
-        status: 'queued',
+        status: 'pendente',
       };
 
       res.status(202).json(response); // 202 Accepted
@@ -1227,7 +1227,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             );
 
             // Update message status
-            await storage.updateMessageStatus(messageId, 'sent', wamid);
+            await storage.updateMessageStatus(messageId, 'enviada', wamid);
 
             Logger.info(`Message sent successfully: ${messageId} (${wamid})`, dept.id);
 

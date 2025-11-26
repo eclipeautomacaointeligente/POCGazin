@@ -69,7 +69,9 @@ export interface IStorage {
     metaMessageId?: string | null;
     metadata?: any;
     errorMessage?: string | null;
+    errorCode?: string | null;
     costCents?: number;
+    exchangeRateBRL?: string | null;
     sentAt?: Date | null;
     deliveredAt?: Date | null;
     readAt?: Date | null;
@@ -84,7 +86,8 @@ export interface IStorage {
     status: CentralMessage['status'],
     metaMessageId?: string,
     statusTimestamp?: Date,
-    errorMessage?: string
+    errorMessage?: string,
+    errorCode?: string
   ): Promise<CentralMessage | undefined>;
 
   // API Logs operations
@@ -297,7 +300,9 @@ export class DatabaseStorage implements IStorage {
     metaMessageId?: string | null;
     metadata?: any;
     errorMessage?: string | null;
+    errorCode?: string | null;
     costCents?: number;
+    exchangeRateBRL?: string | null;
     sentAt?: Date | null;
     deliveredAt?: Date | null;
     readAt?: Date | null;
@@ -357,7 +362,7 @@ export class DatabaseStorage implements IStorage {
           eq(centralMessages.departmentId, departmentId),
           sql`${centralMessages.createdAt} >= ${startDate.toISOString()}`,
           sql`${centralMessages.createdAt} <= ${endDate.toISOString()}`,
-          sql`${centralMessages.status} != 'failed'` // Don't count failed messages
+          sql`${centralMessages.status} != 'falhou'` // Don't count failed messages
         )
       );
 
@@ -390,11 +395,11 @@ export class DatabaseStorage implements IStorage {
     const timestamp = statusTimestamp || new Date();
 
     // Set timestamps based on status
-    if (status === 'sent') {
+    if (status === 'enviada') {
       updateData.sentAt = timestamp;
-    } else if (status === 'delivered') {
+    } else if (status === 'entregue') {
       updateData.deliveredAt = timestamp;
-    } else if (status === 'read') {
+    } else if (status === 'lida') {
       updateData.readAt = timestamp;
     }
 
