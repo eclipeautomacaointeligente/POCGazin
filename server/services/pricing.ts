@@ -53,13 +53,15 @@ export class PricingEngine {
    * @param templateCategory - MARKETING, UTILITY, AUTHENTICATION, or null (service)
    * @param departmentId - Department ID to check CSW
    * @param contactPhone - Contact phone number to check CSW
+   * @param referenceTimestamp - Timestamp to evaluate CSW against (send time, not delivery time)
    * @returns Object with costCents and isFreeMessage flag
    */
   async calculateMessageCost(
     direction: 'IN' | 'OUT',
     templateCategory: string | null,
     departmentId: string,
-    contactPhone: string
+    contactPhone: string,
+    referenceTimestamp: Date = new Date()
   ): Promise<{ costCents: number; isFreeMessage: boolean }> {
     // Rule 1: All inbound messages are FREE
     if (direction === 'IN') {
@@ -67,12 +69,25 @@ export class PricingEngine {
     }
 
     // Rule 2: Check if we're within the 24-hour Customer Service Window
-    const isWithinCSW = await this.isWithinCustomerServiceWindow(departmentId, contactPhone);
+    // CRITICAL: Use referenceTimestamp (send time), not current time
+    const isWithinCSW = await this.isWithinCustomerServiceWindow(
+      departmentId, 
+      contactPhone, 
+      referenceTimestamp
+    );
 
     // Rule 3: Apply pricing based on template category
     if (!templateCategory || templateCategory === 'SERVICE') {
-      // Service/free-form messages: FREE within CSW, otherwise free per new model
-      return { costCents: 0, isFreeMessage: true };
+      // Service/free-form messages: FREE within CSW, CHARGED outside (Meta policy)
+      // Outside CSW, businesses must use templates, so this shouldn't happen
+      if (isWithinCSW) {
+        return { costCents: 0, isFreeMessage: true };
+      }
+      // Conservative: Charge at marketing rate if outside CSW (shouldn't be sent)
+      return { 
+        costCents: MESSAGE_COSTS_CENTS_BRAZIL.MARKETING, 
+        isFreeMessage: false 
+      };
     }
 
     switch (templateCategory) {
@@ -117,11 +132,13 @@ export class PricingEngine {
    * 
    * @param departmentId - Department ID
    * @param contactPhone - Contact phone number
+   * @param referenceTimestamp - Timestamp to evaluate CSW against (send time, not delivery time)
    * @returns true if within 24h window, false otherwise
    */
   private async isWithinCustomerServiceWindow(
     departmentId: string,
-    contactPhone: string
+    contactPhone: string,
+    referenceTimestamp: Date = new Date()
   ): Promise<boolean> {
     try {
       const lastInboundTimestamp = await this.storage.getLastInboundTimestamp(
@@ -134,7 +151,8 @@ export class PricingEngine {
         return false;
       }
 
-      const timeSinceLastInbound = Date.now() - lastInboundTimestamp.getTime();
+      // CRITICAL: Compare against referenceTimestamp (send time), not current time
+      const timeSinceLastInbound = referenceTimestamp.getTime() - lastInboundTimestamp.getTime();
       return timeSinceLastInbound <= CSW_DURATION_MS;
 
     } catch (error) {

@@ -73,8 +73,9 @@ export const centralMessages = pgTable("central_messages", {
   metadata: jsonb("metadata"), // custom data from client system (e.g., boleto_id)
   errorMessage: text("error_message"), // if status is failed
   errorCode: text("error_code"), // error code from Meta API (e.g., 131047)
-  costCents: integer("cost_cents").default(0), // cost in BRL cents (Brazilian Real)
+  costCents: integer("cost_cents"), // cost in BRL cents (Brazilian Real) - NULL until finalized on delivery
   exchangeRateBRL: text("exchange_rate_brl"), // USD to BRL exchange rate used for conversion (e.g., "5.25")
+  costFinalizedAt: timestamp("cost_finalized_at"), // timestamp when cost was finalized (prevents double-charging)
   sentAt: timestamp("sent_at"),
   deliveredAt: timestamp("delivered_at"),
   readAt: timestamp("read_at"),

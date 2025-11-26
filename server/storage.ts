@@ -91,6 +91,7 @@ export interface IStorage {
       isFreeMessage: number;
       templateCategory?: string | null;
       exchangeRateBRL?: string | null;
+      costFinalizedAt?: Date;
     }
   ): Promise<CentralMessage | undefined>;
   updateMessageStatus(
@@ -454,6 +455,7 @@ export class DatabaseStorage implements IStorage {
       isFreeMessage: number;
       templateCategory?: string | null;
       exchangeRateBRL?: string | null;
+      costFinalizedAt?: Date;
     }
   ): Promise<CentralMessage | undefined> {
     const [updated] = await db

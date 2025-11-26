@@ -492,6 +492,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         templateCategory = template.category; // Capture category for pricing
       }
 
+      // CRITICAL: Validate free-form messages (non-template) are only sent within CSW
+      // Per Meta policy, free-form messages outside 24h CSW must use templates
+      if (!messageData.templateName && messageData.type === 'text') {
+        const isWithinCSW = await pricingEngine.calculateMessageCost(
+          'OUT',
+          null, // SERVICE/free-form
+          departmentId,
+          messageData.to,
+          new Date() // Current time for send-time check
+        );
+        
+        if (!isWithinCSW.isFreeMessage) {
+          return res.status(400).json({
+            success: false,
+            error: 'Free-form messages can only be sent within the 24-hour customer service window. Please use a template for this contact.',
+            code: 'FREE_FORM_OUTSIDE_CSW',
+          });
+        }
+      }
+
       // Get channel - either the requested one or the first active one
       let channel;
       if (requestedChannelId) {
@@ -555,7 +575,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Create message record in database (status: queued)
-      // NOTE: Cost is estimated here, finalized at delivery in webhook
+      // CRITICAL: costCents is NULL here - will be finalized at delivery time in webhook
       const message = await storage.createMessage({
         channelId: channel.id,
         departmentId: departmentId,
@@ -568,8 +588,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         templateCategory: templateCategory, // Capture category snapshot for pricing
         templateVariables: messageData.templateVariables as any,
         isFreeMessage: 0, // Will be updated at delivery if message is in CSW
-        metadata: messageData.metadata as any,
-        costCents: estimatedCost, // Estimated cost - finalized at delivery
+        metadata: {
+          ...(messageData.metadata as any || {}),
+          estimatedCostCents: estimatedCost, // Store estimate in metadata for reference
+        },
+        costCents: null, // NULL until finalized on delivery
         exchangeRateBRL: currentExchangeRate.toFixed(4), // USD->BRL rate for audit
         metaMessageId: null,
         errorMessage: null,
@@ -1146,29 +1169,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Finalize message cost when delivered (only for outbound messages)
         if (statusPTBR === 'entregue' && message.direction === 'OUT') {
           try {
-            // Calculate final cost based on template category and CSW
-            const finalPricing = await pricingEngine.calculateMessageCost(
-              message.direction,
-              message.templateCategory,
-              message.departmentId,
-              message.contactPhone
-            );
+            // Idempotency guard: Skip if cost already finalized
+            if (message.costFinalizedAt) {
+              Logger.info(
+                `Message ${message.id} cost already finalized at ${message.costFinalizedAt.toISOString()}, skipping to prevent double-charging`,
+                message.departmentId
+              );
+            } else {
+              // CRITICAL: Use send time (sentAt or createdAt) as reference, not delivery time
+              // This ensures CSW is evaluated at the moment the message was sent
+              const referenceTimestamp = message.sentAt || new Date(message.createdAt);
 
-            // Get current exchange rate
-            const exchangeRate = await getUSDtoBRL();
+              // Calculate final cost based on template category and CSW at send time
+              const finalPricing = await pricingEngine.calculateMessageCost(
+                message.direction,
+                message.templateCategory,
+                message.departmentId,
+                message.contactPhone,
+                referenceTimestamp
+              );
 
-            // Update message with final pricing
-            await storage.setMessagePricing(message.id, {
-              costCents: finalPricing.costCents,
-              isFreeMessage: finalPricing.isFreeMessage ? 1 : 0,
-              templateCategory: message.templateCategory,
-              exchangeRateBRL: exchangeRate.toFixed(4),
-            });
+              // Get current exchange rate
+              const exchangeRate = await getUSDtoBRL();
 
-            Logger.info(
-              `Message ${message.id} finalized: cost=${finalPricing.costCents} cents, free=${finalPricing.isFreeMessage}`,
-              message.departmentId
-            );
+              // Update message with final pricing (one-time only)
+              await storage.setMessagePricing(message.id, {
+                costCents: finalPricing.costCents,
+                isFreeMessage: finalPricing.isFreeMessage ? 1 : 0,
+                templateCategory: message.templateCategory,
+                exchangeRateBRL: exchangeRate.toFixed(4),
+                costFinalizedAt: new Date(),
+              });
+
+              Logger.info(
+                `Message ${message.id} finalized: cost=${finalPricing.costCents} cents, free=${finalPricing.isFreeMessage}, ref=${referenceTimestamp.toISOString()}`,
+                message.departmentId
+              );
+            }
           } catch (error) {
             Logger.error(
               `Failed to finalize pricing for message ${message.id}`,
