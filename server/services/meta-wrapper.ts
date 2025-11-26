@@ -47,11 +47,11 @@ export class MetaWrapper {
   async sendMessage(
     phoneNumberId: string,
     accessToken: string,
-    message: SendMessageRequest
+    message: SendMessageRequest & { templateLanguage?: string }
   ): Promise<string> {
     try {
       // Build the Meta API request payload based on message type
-      const payload = this.buildMetaPayload(message);
+      const payload = this.buildMetaPayload(message, message.templateLanguage);
 
       console.log(`[MetaWrapper] Sending message to Meta API`);
       console.log(`[MetaWrapper] Phone Number ID: ${phoneNumberId}`);
@@ -101,7 +101,7 @@ export class MetaWrapper {
    * Build Meta API payload based on message type
    * Converts simple client request into Meta's complex JSON structure
    */
-  private buildMetaPayload(message: SendMessageRequest): any {
+  private buildMetaPayload(message: SendMessageRequest, templateLanguage?: string): any {
     const basePayload = {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -126,7 +126,7 @@ export class MetaWrapper {
           template: {
             name: message.templateName,
             language: {
-              code: 'pt_BR', // Default to Brazilian Portuguese
+              code: templateLanguage || 'pt_BR', // Use provided language or default to Brazilian Portuguese
             },
             components: message.templateVariables?.length ? [
               {
@@ -182,6 +182,8 @@ export class MetaWrapper {
     messageType?: string;
     content?: string;
     metadata?: any;
+    errorMessage?: string;
+    errorCode?: string;
   } | null {
     try {
       // Meta webhook structure varies by event type
@@ -197,11 +199,25 @@ export class MetaWrapper {
       // Handle status updates
       if (value.statuses && value.statuses.length > 0) {
         const status = value.statuses[0];
+        
+        // Capture error details if status is failed
+        let errorMessage: string | undefined;
+        let errorCode: string | undefined;
+        
+        if (status.status === 'failed' && status.errors && status.errors.length > 0) {
+          const error = status.errors[0];
+          errorCode = error.code?.toString();
+          errorMessage = error.title || error.message || 'Message delivery failed';
+          console.log(`[MetaWrapper] Message failed with error ${errorCode}: ${errorMessage}`);
+        }
+        
         return {
           type: 'status',
           messageId: status.id,
           status: status.status as any,
           timestamp: new Date(parseInt(status.timestamp) * 1000),
+          errorMessage,
+          errorCode,
         };
       }
 

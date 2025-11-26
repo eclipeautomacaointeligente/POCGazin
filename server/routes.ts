@@ -318,6 +318,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const department = req.department!;
       const requestedChannelId = req.body.channelId as string | undefined;
 
+      // If sending a template, fetch template details to get language
+      let templateLanguage = 'pt_BR'; // default
+      if (messageData.type === 'template' && messageData.templateName) {
+        const templates = await storage.getTemplatesByDepartment(departmentId);
+        const template = templates.find(t => t.templateCode === messageData.templateName);
+        
+        if (!template) {
+          return res.status(400).json({
+            success: false,
+            error: `Template '${messageData.templateName}' not found in your department`,
+            code: 'TEMPLATE_NOT_FOUND',
+          });
+        }
+        
+        if (template.isActive !== 1) {
+          return res.status(400).json({
+            success: false,
+            error: `Template '${messageData.templateName}' is not active`,
+            code: 'TEMPLATE_INACTIVE',
+          });
+        }
+        
+        // Validate template variables count
+        const providedVariableCount = messageData.templateVariables?.length || 0;
+        if (template.variableCount !== providedVariableCount) {
+          return res.status(400).json({
+            success: false,
+            error: `Template '${messageData.templateName}' requires ${template.variableCount} variables, but ${providedVariableCount} were provided`,
+            code: 'TEMPLATE_VARIABLE_COUNT_MISMATCH',
+          });
+        }
+        
+        templateLanguage = template.language;
+      }
+
       // Get channel - either the requested one or the first active one
       let channel;
       if (requestedChannelId) {
@@ -398,11 +433,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       );
 
       // Enqueue message for async processing
+      // Include template language in metadata for worker to use
+      const messageDataWithLanguage = {
+        ...messageData,
+        templateLanguage, // Pass language to worker
+      };
+      
       await queueManager.enqueueMessage(
         departmentId,
         department.name,
         channel.id,
-        messageData,
+        messageDataWithLanguage,
         message.id
       );
 
@@ -934,18 +975,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.sendStatus(200);
         }
 
-        // Update message status with Meta-provided timestamp
+        // Update message status with Meta-provided timestamp and error details
         await storage.updateMessageStatus(
           message.id, 
           webhookEvent.status!,
           undefined,
-          webhookEvent.timestamp
+          webhookEvent.timestamp,
+          webhookEvent.errorMessage
         );
 
-        Logger.info(
-          `Message ${message.id} status updated to ${webhookEvent.status}`,
-          message.departmentId
-        );
+        if (webhookEvent.errorMessage) {
+          Logger.error(
+            `Message ${message.id} failed: ${webhookEvent.errorCode} - ${webhookEvent.errorMessage}`,
+            message.departmentId
+          );
+        } else {
+          Logger.info(
+            `Message ${message.id} status updated to ${webhookEvent.status}`,
+            message.departmentId
+          );
+        }
 
         // Respond to Meta immediately
         res.sendStatus(200);
@@ -1050,16 +1099,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
             Logger.info(`Message sent successfully: ${messageId} (${wamid})`, dept.id);
 
           } catch (error) {
+            // Extract error message from Meta API error
+            let errorMessage = 'Unknown error';
+            if (error instanceof Error) {
+              errorMessage = error.message;
+              // Extract just the error description if it's a Meta API Error
+              const match = errorMessage.match(/Meta API Error \((\d+)\): (.+)/);
+              if (match) {
+                errorMessage = `${match[1]}: ${match[2]}`;
+              }
+            }
+            
             Logger.error(`Failed to send message ${messageId}`, dept.id, error);
             
-            // Update message with error
-            await storage.createMessage({
-              ...(await storage.getMessage(messageId))!,
-              status: 'failed',
-              errorMessage: error instanceof Error ? error.message : 'Unknown error',
-            } as any);
+            // Mark message as failed in database (don't throw - this prevents webhook from being needed)
+            await storage.updateMessageStatus(
+              messageId, 
+              'failed',
+              undefined,
+              new Date(),
+              errorMessage
+            );
 
-            throw error; // Let BullMQ handle retry
+            // Don't throw - we've already persisted the failure status
+            // Throwing would cause BullMQ to retry, but Meta API errors are usually not transient
           }
         }
       );

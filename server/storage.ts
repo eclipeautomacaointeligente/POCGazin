@@ -82,7 +82,8 @@ export interface IStorage {
     id: string, 
     status: CentralMessage['status'],
     metaMessageId?: string,
-    statusTimestamp?: Date
+    statusTimestamp?: Date,
+    errorMessage?: string
   ): Promise<CentralMessage | undefined>;
 
   // API Logs operations
@@ -350,12 +351,17 @@ export class DatabaseStorage implements IStorage {
     id: string,
     status: CentralMessage['status'],
     metaMessageId?: string,
-    statusTimestamp?: Date
+    statusTimestamp?: Date,
+    errorMessage?: string
   ): Promise<CentralMessage | undefined> {
     const updateData: any = { status };
     
     if (metaMessageId) {
       updateData.metaMessageId = metaMessageId;
+    }
+    
+    if (errorMessage) {
+      updateData.errorMessage = errorMessage;
     }
 
     // Use provided timestamp or current time

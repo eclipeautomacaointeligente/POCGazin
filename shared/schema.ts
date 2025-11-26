@@ -227,7 +227,9 @@ export const insertMessageSchema = createInsertSchema(centralMessages).omit({
   readAt: true,
   createdAt: true,
 }).extend({
-  to: z.string().regex(/^\d{10,15}$/, "Número de telefone destinatário inválido"),
+  to: z.string()
+    .transform(val => val.replace(/\D/g, '')) // Remove all non-digits
+    .pipe(z.string().regex(/^\d{10,15}$/, "Número de telefone destinatário inválido (deve ter 10-15 dígitos com código do país)")),
   type: z.enum(["text", "template", "image", "document"]).default("text"),
   content: z.string().optional(),
   templateName: z.string().optional(),
