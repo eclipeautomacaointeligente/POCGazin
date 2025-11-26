@@ -4,6 +4,14 @@
 WhatsApp Business API Gateway with multi-tenant architecture. Each department gets isolated API keys, phone numbers (channels), and message management.
 
 ## Recent Changes (November 26, 2025)
+- ✅ **Enum Status Bug Fix**: Fixed critical bug preventing message sending
+  - Error was: "invalid input value for enum message_status: 'failed'"
+  - Fixed all English enum references to PT-BR (falhou, enviada, entregue, lida, pendente)
+  - Updated storage.ts: getMonthlySpendingByDepartment now filters by 'falhou' instead of 'failed'
+  - Updated storage.ts: updateMessageStatus uses PT-BR status values for timestamp logic
+  - Updated routes.ts: API response changed from status:'queued' to status:'pendente'
+  - Added errorCode and exchangeRateBRL fields to IStorage.createMessage interface
+  - All E2E tests passing - messages send successfully without enum errors
 - ✅ **Portuguese BR Localization**: Complete translation of frontend to Portuguese BR
   - Status values persisted in PT-BR (pendente, enviada, entregue, lida, falhou)
   - Analytics dashboard fully translated (Painel de Analytics)
