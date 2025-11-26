@@ -176,7 +176,7 @@ export default function Analytics() {
           {/* Header */}
           <div>
             <h1 className="text-3xl font-bold" data-testid="text-analytics-title">
-              Analytics Dashboard
+              Painel de Analytics
             </h1>
             <p className="text-muted-foreground">Análise detalhada de mensagens e performance</p>
           </div>

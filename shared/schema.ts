@@ -62,7 +62,7 @@ export const centralMessages = pgTable("central_messages", {
   departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
   contactPhone: text("contact_phone").notNull(), // recipient or sender phone
   direction: messageDirectionEnum("direction").notNull(),
-  status: messageStatusEnum("status").notNull().default("queued"),
+  status: messageStatusEnum("status").notNull().default("pendente"),
   content: text("content"), // message text content
   messageType: text("message_type").notNull().default("text"), // text, template, image, etc
   templateName: text("template_name"), // if type is template
