@@ -11,6 +11,7 @@ import {
   insertChannelSchema, 
   insertMessageSchema,
   insertWebhookConfigSchema,
+  insertMessageTemplateSchema,
   type SendMessageRequest,
   type SendMessageResponse,
 } from "@shared/schema";
@@ -508,6 +509,152 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: true,
         data: webhooks,
         count: webhooks.length,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ========== TEMPLATES ENDPOINTS ==========
+
+  /**
+   * POST /api/v1/templates
+   * Create a new message template
+   */
+  app.post('/api/v1/templates', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const validation = insertMessageTemplateSchema.safeParse({
+        ...req.body,
+        departmentId: req.departmentId,
+      });
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Validation failed',
+          details: validation.error.errors,
+        });
+      }
+
+      const template = await storage.createTemplate(validation.data);
+      
+      Logger.info(`Template created: ${template.name}`, req.departmentId);
+
+      res.status(201).json({
+        success: true,
+        data: template,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/v1/templates
+   * List templates for authenticated department
+   */
+  app.get('/api/v1/templates', authenticate, async (req, res, next) => {
+    try {
+      const templates = await storage.getTemplatesByDepartment(req.departmentId!);
+      
+      res.json({
+        success: true,
+        data: templates,
+        count: templates.length,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/v1/templates/:id
+   * Get specific template details
+   */
+  app.get('/api/v1/templates/:id', authenticate, async (req, res, next) => {
+    try {
+      const template = await storage.getTemplate(req.params.id);
+      
+      if (!template) {
+        return res.status(404).json({
+          success: false,
+          error: 'Template not found',
+        });
+      }
+
+      // Verify ownership
+      if (template.departmentId !== req.departmentId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Access denied',
+        });
+      }
+
+      res.json({
+        success: true,
+        data: template,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/v1/templates/:id
+   * Update template
+   */
+  app.patch('/api/v1/templates/:id', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const template = await storage.getTemplate(req.params.id);
+      
+      if (!template || template.departmentId !== req.departmentId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Template not found',
+        });
+      }
+
+      const updates = insertMessageTemplateSchema.partial().parse(req.body);
+      const updated = await storage.updateTemplate(req.params.id, updates);
+
+      Logger.info(`Template updated: ${req.params.id}`, req.departmentId);
+
+      res.json({
+        success: true,
+        data: updated,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * DELETE /api/v1/templates/:id
+   * Delete template
+   */
+  app.delete('/api/v1/templates/:id', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const template = await storage.getTemplate(req.params.id);
+      
+      if (!template || template.departmentId !== req.departmentId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Template not found',
+        });
+      }
+
+      await storage.deleteTemplate(req.params.id);
+
+      Logger.info(`Template deleted: ${req.params.id}`, req.departmentId);
+
+      res.json({
+        success: true,
+        message: 'Template deleted successfully',
       });
 
     } catch (error) {

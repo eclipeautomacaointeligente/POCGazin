@@ -104,6 +104,25 @@ export const apiLogs = pgTable("api_logs", {
   createdIdx: index("api_log_created_idx").on(table.createdAt),
 }));
 
+// MessageTemplates Table - Reusable message templates per department
+export const messageTemplates = pgTable("message_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  name: text("name").notNull(), // display name
+  templateCode: text("template_code").notNull(), // Meta template name/code
+  category: text("category").notNull().default("UTILITY"), // UTILITY, MARKETING, AUTHENTICATION
+  language: text("language").notNull().default("pt_BR"),
+  content: text("content").notNull(), // template content with {{1}}, {{2}} placeholders
+  variableCount: integer("variable_count").notNull().default(0), // number of variables
+  isActive: integer("is_active").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  deptIdx: index("template_dept_idx").on(table.departmentId),
+  nameIdx: index("template_name_idx").on(table.name),
+  codeIdx: index("template_code_idx").on(table.templateCode),
+}));
+
 // WebhooksConfig Table - Callback URLs per department for status updates
 export const webhooksConfig = pgTable("webhooks_config", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -124,6 +143,14 @@ export const departmentsRelations = relations(departments, ({ many }) => ({
   messages: many(centralMessages),
   apiLogs: many(apiLogs),
   webhooks: many(webhooksConfig),
+  templates: many(messageTemplates),
+}));
+
+export const messageTemplatesRelations = relations(messageTemplates, ({ one }) => ({
+  department: one(departments, {
+    fields: [messageTemplates.departmentId],
+    references: [departments.id],
+  }),
 }));
 
 export const channelsRelations = relations(channels, ({ one, many }) => ({
@@ -215,6 +242,21 @@ export const insertWebhookConfigSchema = createInsertSchema(webhooksConfig).omit
   secret: z.string().optional(),
 });
 
+export const insertMessageTemplateSchema = createInsertSchema(messageTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  departmentId: z.string().uuid("Department ID inválido"),
+  name: z.string().min(2, "Nome deve ter no mínimo 2 caracteres").max(100),
+  templateCode: z.string().min(1, "Código do template obrigatório"),
+  category: z.enum(["UTILITY", "MARKETING", "AUTHENTICATION"]).default("UTILITY"),
+  language: z.string().default("pt_BR"),
+  content: z.string().min(1, "Conteúdo do template obrigatório"),
+  variableCount: z.number().int().min(0).default(0),
+  isActive: z.number().int().min(0).max(1).optional(),
+});
+
 // TypeScript Types
 export type Department = typeof departments.$inferSelect;
 export type InsertDepartment = z.infer<typeof insertDepartmentSchema>;
@@ -229,6 +271,9 @@ export type ApiLog = typeof apiLogs.$inferSelect;
 
 export type WebhookConfig = typeof webhooksConfig.$inferSelect;
 export type InsertWebhookConfig = z.infer<typeof insertWebhookConfigSchema>;
+
+export type MessageTemplate = typeof messageTemplates.$inferSelect;
+export type InsertMessageTemplate = z.infer<typeof insertMessageTemplateSchema>;
 
 // API Response Types
 export interface SendMessageRequest {

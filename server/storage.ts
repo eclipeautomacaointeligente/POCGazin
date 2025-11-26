@@ -4,6 +4,7 @@ import {
   centralMessages,
   apiLogs,
   webhooksConfig,
+  messageTemplates,
   type Department,
   type InsertDepartment,
   type Channel,
@@ -12,6 +13,8 @@ import {
   type ApiLog,
   type WebhookConfig,
   type InsertWebhookConfig,
+  type MessageTemplate,
+  type InsertMessageTemplate,
   type DepartmentWithApiKey,
 } from "@shared/schema";
 import { db } from "./db";
@@ -73,6 +76,13 @@ export interface IStorage {
   getWebhooksByDepartment(departmentId: string): Promise<WebhookConfig[]>;
   updateWebhook(id: string, updates: Partial<InsertWebhookConfig>): Promise<WebhookConfig | undefined>;
   deleteWebhook(id: string): Promise<boolean>;
+
+  // Template operations
+  createTemplate(template: InsertMessageTemplate): Promise<MessageTemplate>;
+  getTemplate(id: string): Promise<MessageTemplate | undefined>;
+  getTemplatesByDepartment(departmentId: string): Promise<MessageTemplate[]>;
+  updateTemplate(id: string, updates: Partial<InsertMessageTemplate>): Promise<MessageTemplate | undefined>;
+  deleteTemplate(id: string): Promise<boolean>;
 }
 
 /**
@@ -378,6 +388,54 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .delete(webhooksConfig)
       .where(eq(webhooksConfig.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
+  // ========== TEMPLATE OPERATIONS ==========
+
+  async createTemplate(template: InsertMessageTemplate): Promise<MessageTemplate> {
+    const [newTemplate] = await db
+      .insert(messageTemplates)
+      .values(template)
+      .returning();
+    return newTemplate;
+  }
+
+  async getTemplate(id: string): Promise<MessageTemplate | undefined> {
+    const [template] = await db
+      .select()
+      .from(messageTemplates)
+      .where(eq(messageTemplates.id, id));
+    return template || undefined;
+  }
+
+  async getTemplatesByDepartment(departmentId: string): Promise<MessageTemplate[]> {
+    return await db
+      .select()
+      .from(messageTemplates)
+      .where(and(
+        eq(messageTemplates.departmentId, departmentId),
+        eq(messageTemplates.isActive, 1)
+      ))
+      .orderBy(desc(messageTemplates.createdAt));
+  }
+
+  async updateTemplate(id: string, updates: Partial<InsertMessageTemplate>): Promise<MessageTemplate | undefined> {
+    const [updated] = await db
+      .update(messageTemplates)
+      .set({
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(messageTemplates.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteTemplate(id: string): Promise<boolean> {
+    const result = await db
+      .delete(messageTemplates)
+      .where(eq(messageTemplates.id, id));
     return result.rowCount !== null && result.rowCount > 0;
   }
 }
