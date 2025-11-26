@@ -330,9 +330,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         contactPhone: messageData.to,
         direction: 'OUT',
         status: 'queued',
-        content: messageData.content,
+        content: messageData.content || null,
         messageType: messageData.type,
-        templateName: messageData.templateName,
+        templateName: messageData.templateName || null,
         templateVariables: messageData.templateVariables as any,
         metadata: messageData.metadata as any,
         metaMessageId: null,
@@ -458,6 +458,145 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // ========== META WEBHOOK RECEIVER ==========
+
+  /**
+   * GET /api/v1/webhooks/meta
+   * Webhook verification from Meta (required for setup)
+   */
+  app.get('/api/v1/webhooks/meta', (req, res) => {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN || 'nexuscore_webhook_verify';
+
+    if (mode === 'subscribe' && token === verifyToken) {
+      console.log('[Webhook] Meta webhook verified');
+      res.status(200).send(challenge);
+    } else {
+      console.warn('[Webhook] Meta webhook verification failed');
+      res.sendStatus(403);
+    }
+  });
+
+  /**
+   * POST /api/v1/webhooks/meta
+   * Receive status updates from Meta WhatsApp Business API
+   * Validates signature, updates message status, forwards to department callbacks
+   */
+  app.post('/api/v1/webhooks/meta', async (req, res, next) => {
+    try {
+      // CRITICAL: Verify signature BEFORE processing or responding
+      const signature = req.headers['x-hub-signature-256'] as string;
+      const rawBody = (req as any).rawBody ? (req as any).rawBody.toString() : JSON.stringify(req.body);
+
+      // Verify webhook signature (REQUIRED for security)
+      const appSecret = process.env.META_APP_SECRET;
+      if (!appSecret) {
+        Logger.error('META_APP_SECRET not configured - cannot verify webhooks');
+        return res.sendStatus(500);
+      }
+
+      if (!signature) {
+        Logger.warn('Webhook received without signature');
+        return res.sendStatus(403);
+      }
+
+      const isValid = metaWrapper.verifyWebhookSignature(rawBody, signature, appSecret);
+      if (!isValid) {
+        Logger.warn('Invalid webhook signature from Meta');
+        return res.sendStatus(403);
+      }
+
+      // Parse the webhook event
+      const statusUpdate = metaWrapper.parseWebhookEvent(req.body);
+      
+      if (!statusUpdate) {
+        Logger.warn('Could not parse webhook event from Meta');
+        return res.sendStatus(400);
+      }
+
+      console.log('[Webhook] Status update received:', statusUpdate);
+
+      // Find the message by Meta message ID
+      const message = await storage.getMessageByMetaId(statusUpdate.messageId);
+      
+      if (!message) {
+        Logger.warn(`Message not found for wamid: ${statusUpdate.messageId}`);
+        // Return 200 anyway - Meta doesn't need to know about our internal state
+        return res.sendStatus(200);
+      }
+
+      // Update message status with Meta-provided timestamp
+      await storage.updateMessageStatus(
+        message.id, 
+        statusUpdate.status,
+        undefined,
+        statusUpdate.timestamp
+      );
+
+      Logger.info(
+        `Message ${message.id} status updated to ${statusUpdate.status}`,
+        message.departmentId
+      );
+
+      // Respond to Meta immediately (they require 200 within 20 seconds)
+      res.sendStatus(200);
+
+      // Forward to department's configured webhooks (async, don't block Meta's response)
+      setImmediate(async () => {
+        try {
+          const webhooks = await storage.getWebhooksByDepartment(message.departmentId);
+          
+          for (const webhook of webhooks) {
+            if (webhook.isActive === 0) continue;
+
+            // Check if this webhook wants this event type
+            const eventType = `message.${statusUpdate.status}`;
+            const events = webhook.events as string[];
+            
+            if (!events.includes(eventType)) continue;
+
+            // Forward the event to department's callback URL
+            try {
+              const callbackPayload = {
+                event: eventType,
+                messageId: message.id,
+                metaMessageId: statusUpdate.messageId,
+                status: statusUpdate.status,
+                timestamp: statusUpdate.timestamp,
+                contactPhone: message.contactPhone,
+                metadata: message.metadata,
+              };
+
+              await fetch(webhook.callbackUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Nexus-Signature': webhook.secret || '',
+                },
+                body: JSON.stringify(callbackPayload),
+                signal: AbortSignal.timeout(10000), // 10 second timeout
+              });
+
+              Logger.info(`Forwarded ${eventType} to ${webhook.callbackUrl}`, message.departmentId);
+
+            } catch (error) {
+              Logger.error(`Failed to forward webhook to ${webhook.callbackUrl}`, message.departmentId, error);
+            }
+          }
+        } catch (error) {
+          Logger.error('Error forwarding webhooks', message.departmentId, error);
+        }
+      });
+
+    } catch (error) {
+      Logger.error('Error processing Meta webhook', undefined, error);
       next(error);
     }
   });

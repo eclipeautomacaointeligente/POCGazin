@@ -55,10 +55,12 @@ export interface IStorage {
   getMessage(id: string): Promise<CentralMessage | undefined>;
   getMessagesByDepartment(departmentId: string, limit?: number): Promise<CentralMessage[]>;
   getMessagesByContact(contactPhone: string): Promise<CentralMessage[]>;
+  getMessageByMetaId(metaMessageId: string): Promise<CentralMessage | undefined>;
   updateMessageStatus(
     id: string, 
     status: CentralMessage['status'],
-    metaMessageId?: string
+    metaMessageId?: string,
+    statusTimestamp?: Date
   ): Promise<CentralMessage | undefined>;
 
   // API Logs operations
@@ -260,10 +262,19 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(centralMessages.createdAt));
   }
 
+  async getMessageByMetaId(metaMessageId: string): Promise<CentralMessage | undefined> {
+    const [message] = await db
+      .select()
+      .from(centralMessages)
+      .where(eq(centralMessages.metaMessageId, metaMessageId));
+    return message || undefined;
+  }
+
   async updateMessageStatus(
     id: string,
     status: CentralMessage['status'],
-    metaMessageId?: string
+    metaMessageId?: string,
+    statusTimestamp?: Date
   ): Promise<CentralMessage | undefined> {
     const updateData: any = { status };
     
@@ -271,13 +282,16 @@ export class DatabaseStorage implements IStorage {
       updateData.metaMessageId = metaMessageId;
     }
 
+    // Use provided timestamp or current time
+    const timestamp = statusTimestamp || new Date();
+
     // Set timestamps based on status
     if (status === 'sent') {
-      updateData.sentAt = new Date();
+      updateData.sentAt = timestamp;
     } else if (status === 'delivered') {
-      updateData.deliveredAt = new Date();
+      updateData.deliveredAt = timestamp;
     } else if (status === 'read') {
-      updateData.readAt = new Date();
+      updateData.readAt = timestamp;
     }
 
     const [updated] = await db

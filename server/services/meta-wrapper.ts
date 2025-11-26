@@ -1,4 +1,5 @@
 import { SendMessageRequest } from '@shared/schema';
+import crypto from 'crypto';
 
 /**
  * MetaWrapper - Abstraction layer for WhatsApp Business API (Meta)
@@ -52,32 +53,46 @@ export class MetaWrapper {
       // Build the Meta API request payload based on message type
       const payload = this.buildMetaPayload(message);
 
-      // Simulate API call (will be replaced with actual HTTP request)
-      console.log(`[MetaWrapper] Simulating send to Meta API`);
+      console.log(`[MetaWrapper] Sending message to Meta API`);
       console.log(`[MetaWrapper] Phone Number ID: ${phoneNumberId}`);
-      console.log(`[MetaWrapper] Payload:`, JSON.stringify(payload, null, 2));
+      console.log(`[MetaWrapper] Recipient: ${message.to}`);
 
-      // TODO: Replace with actual API call
-      // const response = await fetch(
-      //   `${this.META_BASE_URL}/${this.META_API_VERSION}/${phoneNumberId}/messages`,
-      //   {
-      //     method: 'POST',
-      //     headers: {
-      //       'Authorization': `Bearer ${accessToken}`,
-      //       'Content-Type': 'application/json',
-      //     },
-      //     body: JSON.stringify(payload),
-      //   }
-      // );
-
-      // For now, return a simulated wamid
-      const simulatedWamid = `wamid.HBgLM${Date.now()}${Math.random().toString(36).substring(7)}`;
+      // Make actual API call to Meta's WhatsApp Business API
+      const url = `${this.META_BASE_URL}/${this.META_API_VERSION}/${phoneNumberId}/messages`;
       
-      console.log(`[MetaWrapper] Message sent successfully. WAMID: ${simulatedWamid}`);
-      return simulatedWamid;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errorData: MetaErrorResponse = await response.json();
+        console.error('[MetaWrapper] Meta API Error:', errorData);
+        
+        throw new Error(
+          `Meta API Error (${errorData.error.code}): ${errorData.error.message}`
+        );
+      }
+
+      const result: MetaSendResponse = await response.json();
+      
+      // Extract the WhatsApp message ID (wamid)
+      const wamid = result.messages[0].id;
+      
+      console.log(`[MetaWrapper] Message sent successfully. WAMID: ${wamid}`);
+      return wamid;
 
     } catch (error) {
       console.error('[MetaWrapper] Error sending message:', error);
+      
+      if (error instanceof Error && error.message.includes('Meta API Error')) {
+        throw error; // Re-throw Meta API errors with original message
+      }
+      
       throw new Error(`Failed to send message via Meta API: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
@@ -192,17 +207,50 @@ export class MetaWrapper {
   /**
    * Verify webhook signature from Meta
    * Ensures webhook requests are authentic
+   * 
+   * @param payload - Raw request body as string
+   * @param signature - X-Hub-Signature-256 header value (format: sha256=<hex>)
+   * @param appSecret - Meta App Secret
+   * @returns true if signature is valid
    */
   verifyWebhookSignature(payload: string, signature: string, appSecret: string): boolean {
-    // TODO: Implement HMAC SHA-256 verification
-    // const expectedSignature = crypto
-    //   .createHmac('sha256', appSecret)
-    //   .update(payload)
-    //   .digest('hex');
-    // return signature === `sha256=${expectedSignature}`;
-    
-    console.log('[MetaWrapper] Webhook signature verification (simulated)');
-    return true; // For now, always pass
+    if (!signature || !signature.toLowerCase().startsWith('sha256=')) {
+      console.warn('[MetaWrapper] Invalid signature format');
+      return false;
+    }
+
+    try {
+      // Extract the hash from the signature (remove 'sha256=' prefix)
+      const signatureHash = signature.substring(7).toLowerCase();
+      
+      // Calculate expected signature using HMAC SHA-256
+      const expectedSignature = crypto
+        .createHmac('sha256', appSecret)
+        .update(payload)
+        .digest('hex');
+      
+      // Convert hex strings to buffers for timing-safe comparison
+      const signatureBuffer = Buffer.from(signatureHash, 'hex');
+      const expectedBuffer = Buffer.from(expectedSignature, 'hex');
+      
+      // Ensure buffers are same length (timingSafeEqual requires this)
+      if (signatureBuffer.length !== expectedBuffer.length) {
+        console.warn('[MetaWrapper] Signature length mismatch');
+        return false;
+      }
+      
+      // Use timing-safe comparison to prevent timing attacks
+      const isValid = crypto.timingSafeEqual(signatureBuffer, expectedBuffer);
+      
+      if (!isValid) {
+        console.warn('[MetaWrapper] Webhook signature verification failed');
+      }
+      
+      return isValid;
+    } catch (error) {
+      console.error('[MetaWrapper] Error verifying webhook signature:', error);
+      return false;
+    }
   }
 
   /**
