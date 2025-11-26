@@ -12,6 +12,7 @@ WhatsApp Business API Gateway with multi-tenant architecture. Each department ge
 - ✅ **Queue System**: BullMQ with Redis, fallback to synchronous processing when Redis unavailable
 - ✅ **Meta WhatsApp Integration**: Real API integration with proper authentication and error handling
 - ✅ **Webhook System**: Secure signature verification (HMAC SHA-256), status update processing, department callback forwarding
+- ✅ **Budget Control System**: DB-level aggregation for monthly spending, queued message cost reservation, automatic department blocking at budget limit
 
 ## Project Architecture
 
@@ -22,6 +23,7 @@ departments (Multi-tenant isolation)
 ├── name
 ├── apiKeyHash (bcrypt hashed)
 ├── apiKeyFingerprint (SHA-256 for fast lookup) [INDEXED]
+├── monthlyBudgetCents (budget limit in cents)
 └── isActive
 
 channels (Phone numbers per department)
@@ -37,11 +39,12 @@ centralMessages (Unified message log)
 ├── departmentId → departments.id
 ├── channelId → channels.id
 ├── direction (inbound/outbound)
-├── waId (WhatsApp ID)
+├── contactPhone (recipient WhatsApp ID)
 ├── messageType
 ├── messageBody
 ├── metaMessageId
 ├── status (queued/sent/delivered/failed)
+├── costCents (message cost for budget tracking)
 └── timestamps
 
 apiLogs (Audit trail)
@@ -73,9 +76,10 @@ GET    /api/v1/channels/:id               Get channel details
 PATCH  /api/v1/channels/:id               Update channel
 DELETE /api/v1/channels/:id               Delete channel
 
-POST   /api/v1/send                       Send WhatsApp message
+POST   /api/v1/send                       Send WhatsApp message (budget-enforced)
 GET    /api/v1/messages                   List my messages
 GET    /api/v1/messages/:id               Get message details
+GET    /api/v1/budget                     Get budget summary (limit, spent, remaining)
 
 POST   /api/v1/webhooks/meta              Receive Meta webhooks
 ```
@@ -120,12 +124,18 @@ if (redisAvailable) {
 **MetaWrapper** (`server/services/meta-wrapper.ts`)
 - Abstracts WhatsApp Business API complexity
 - Handles message formatting and API calls
-- Prepared for future Meta API integration
+- Real Meta API integration with proper authentication
 
 **QueueManager** (`server/services/queue-manager.ts`)
 - BullMQ integration with department-specific workers
 - Automatic fallback to synchronous processing
 - Error handling and retry logic
+
+**BudgetManager** (`server/services/budget-manager.ts`)
+- Message cost calculation based on Meta pricing
+- DB-level monthly spending aggregation
+- Budget enforcement with auto-blocking
+- Queued message cost reservation
 
 ## Environment Variables
 
@@ -227,10 +237,11 @@ curl -X POST http://localhost:5000/api/v1/send \
 
 ## Future Enhancements
 
-- [ ] Meta WhatsApp Business API integration
-- [ ] Webhook signature validation
+- [ ] Frontend admin dashboard
+- [ ] Executive analytics dashboard
 - [ ] Rate limiting per department
 - [ ] Message templates management
-- [ ] Analytics dashboard
 - [ ] Multi-language support
 - [ ] WebSocket for real-time updates
+- [ ] Budget alert notifications (email/webhook)
+- [ ] Transaction-level budget protection (prevent race conditions)
