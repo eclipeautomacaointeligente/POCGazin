@@ -4,6 +4,25 @@
 WhatsApp Business API Gateway with multi-tenant architecture. Each department gets isolated API keys, phone numbers (channels), and message management.
 
 ## Recent Changes (November 26, 2025)
+- ✅ **Portuguese BR Localization**: Complete translation of frontend to Portuguese BR
+  - Status values persisted in PT-BR (pendente, enviada, entregue, lida, falhou)
+  - Analytics dashboard fully translated (Painel de Analytics)
+  - Sidebar menu items translated
+  - Webhook handler maps Meta API statuses (English) to PT-BR before database persistence
+  - Schema default status corrected from "queued" to "pendente"
+- ✅ **BRL Currency Display**: All costs displayed in Brazilian Reals (R$)
+  - Analytics KPIs show R$ totals
+  - Message table shows individual costs in R$
+  - MESSAGE_COSTS_CENTS already in BRL (no conversion needed)
+- ✅ **Exchange Rate Tracking**: USD to BRL exchange rate capture for audit purposes
+  - New column `exchangeRateBRL` added to central_messages table
+  - Service `exchange-rate.ts` fetches daily PTAX rate from Brazilian Central Bank
+  - Rate cached for 1 hour with fallback to 5.50
+  - Rate saved at message creation time for historical accuracy
+- ✅ **Admin Pages**: Complete CRUD interfaces for department and channel management
+  - `/admin/departamentos`: Create, list, edit, delete departments
+  - `/admin/canais`: Create, list, edit, delete channels with department association
+  - Sidebar section "Administração" with Shield icon for admin access
 - ✅ **Analytics Dashboard**: Comprehensive analytics page with KPIs, interactive charts, and filterable message table
 - ✅ **Error Visibility**: Enhanced UI with tooltips showing detailed error explanations for failed messages
 - ✅ **Template Language**: Dynamic language selection from database for WhatsApp templates
