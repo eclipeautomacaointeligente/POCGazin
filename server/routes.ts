@@ -495,6 +495,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // CRITICAL: Validate free-form messages (non-template) are only sent within CSW
       // Per Meta policy, free-form messages outside 24h CSW must use templates
       if (!messageData.templateName && messageData.type === 'text') {
+        Logger.info(
+          `Validating CSW for free-form message to ${messageData.to}`,
+          departmentId
+        );
+        
         const isWithinCSW = await pricingEngine.calculateMessageCost(
           'OUT',
           null, // SERVICE/free-form
@@ -503,13 +508,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
           new Date() // Current time for send-time check
         );
         
+        Logger.info(
+          `CSW validation result: isFree=${isWithinCSW.isFreeMessage}, cost=${isWithinCSW.costCents}`,
+          departmentId
+        );
+        
         if (!isWithinCSW.isFreeMessage) {
+          Logger.warn(
+            `Free-form message blocked outside CSW for ${messageData.to}`,
+            departmentId
+          );
+          
           return res.status(400).json({
             success: false,
             error: 'Free-form messages can only be sent within the 24-hour customer service window. Please use a template for this contact.',
             code: 'FREE_FORM_OUTSIDE_CSW',
           });
         }
+        
+        Logger.info(
+          `Free-form message allowed within CSW for ${messageData.to}`,
+          departmentId
+        );
       }
 
       // Get channel - either the requested one or the first active one
