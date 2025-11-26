@@ -316,9 +316,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const messageData = validation.data as SendMessageRequest;
       const departmentId = req.departmentId!;
       const department = req.department!;
+      const requestedChannelId = req.body.channelId as string | undefined;
 
-      // Get active channel for this department
-      const channel = await storage.getActiveChannelForDepartment(departmentId);
+      // Get channel - either the requested one or the first active one
+      let channel;
+      if (requestedChannelId) {
+        channel = await storage.getChannel(requestedChannelId);
+        if (!channel || channel.departmentId !== departmentId) {
+          return res.status(400).json({
+            success: false,
+            error: 'Channel not found or not owned by this department',
+            code: 'INVALID_CHANNEL',
+          });
+        }
+        if (channel.isActive !== 1) {
+          return res.status(400).json({
+            success: false,
+            error: 'Selected channel is not active',
+            code: 'CHANNEL_INACTIVE',
+          });
+        }
+      } else {
+        channel = await storage.getActiveChannelForDepartment(departmentId);
+      }
       
       if (!channel) {
         return res.status(400).json({
@@ -865,8 +885,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Initialize workers on startup
   await initializeWorkers();
 
-  // ========== ERROR HANDLERS (Must be last) ==========
-  app.use(notFoundHandler);
+  // ========== ERROR HANDLERS (Must be last, only for API routes) ==========
+  // Only apply notFoundHandler to /api routes so Vite can serve the frontend
+  app.use('/api', notFoundHandler);
   app.use(errorHandler);
 
   const httpServer = createServer(app);

@@ -24,13 +24,29 @@ export async function apiRequest(
 }
 
 type UnauthorizedBehavior = "returnNull" | "throw";
+
+function getStoredApiKey(): string | null {
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem('nexus_api_key');
+  }
+  return null;
+}
+
 export const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
-    const res = await fetch(queryKey.join("/") as string, {
+    const apiKey = getStoredApiKey();
+    const headers: Record<string, string> = {};
+    
+    if (apiKey) {
+      headers['X-Nexus-Token'] = apiKey;
+    }
+
+    const res = await fetch(queryKey[0] as string, {
       credentials: "include",
+      headers,
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
