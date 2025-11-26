@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import LoginPage from "@/pages/login";
 import MessagingPage from "@/pages/messaging";
 import TemplatesPage from "@/pages/templates";
+import AnalyticsPage from "@/pages/analytics";
 import NotFound from "@/pages/not-found";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,12 +71,7 @@ function AuthenticatedApp() {
                 <MessagingPage selectedChannelId={selectedChannelId} />
               </Route>
               <Route path="/templates" component={TemplatesPage} />
-              <Route path="/analytics">
-                <div className="p-6 text-center text-muted-foreground">
-                  <h2 className="text-xl font-semibold mb-2">Analytics</h2>
-                  <p>Em breve: Dashboard de métricas e análises</p>
-                </div>
-              </Route>
+              <Route path="/analytics" component={AnalyticsPage} />
               <Route path="/settings">
                 <div className="p-6 text-center text-muted-foreground">
                   <h2 className="text-xl font-semibold mb-2">Configurações</h2>
