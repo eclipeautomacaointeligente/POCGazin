@@ -1,18 +1,251 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { 
+  pgTable, 
+  text, 
+  varchar, 
+  timestamp, 
+  integer, 
+  jsonb, 
+  index,
+  pgEnum
+} from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
+// Enums
+export const messageDirectionEnum = pgEnum("message_direction", ["IN", "OUT"]);
+export const messageStatusEnum = pgEnum("message_status", [
+  "queued",
+  "sent",
+  "delivered",
+  "read",
+  "failed"
+]);
+
+// Departments Table - Central tenant/department management
+export const departments = pgTable("departments", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  name: text("name").notNull(),
+  apiKeyHash: text("api_key_hash").notNull().unique(), // bcrypt hash of API key
+  apiKeyFingerprint: text("api_key_fingerprint").notNull().unique(), // SHA-256 for fast indexed lookup
+  monthlyBudgetLimit: integer("monthly_budget_limit").default(0), // em centavos
+  isActive: integer("is_active").notNull().default(1), // 1 = active, 0 = inactive
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  nameIdx: index("dept_name_idx").on(table.name),
+  apiKeyFingerprintIdx: index("dept_api_key_fingerprint_idx").on(table.apiKeyFingerprint), // Fast lookup index
+}));
+
+// Channels Table - WhatsApp phone numbers linked to departments
+export const channels = pgTable("channels", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  phoneNumber: text("phone_number").notNull(), // e.g., "551199999001"
+  metaPhoneId: text("meta_phone_id").notNull(), // WhatsApp Business Phone Number ID from Meta
+  metaToken: text("meta_token").notNull(), // Access token for this specific number
+  isActive: integer("is_active").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  deptIdx: index("channel_dept_idx").on(table.departmentId),
+  phoneIdx: index("channel_phone_idx").on(table.phoneNumber),
+  metaPhoneIdx: index("channel_meta_phone_idx").on(table.metaPhoneId),
+}));
+
+// CentralMessages Table - Unified message log across all departments
+export const centralMessages = pgTable("central_messages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  channelId: varchar("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  contactPhone: text("contact_phone").notNull(), // recipient or sender phone
+  direction: messageDirectionEnum("direction").notNull(),
+  status: messageStatusEnum("status").notNull().default("queued"),
+  content: text("content"), // message text content
+  messageType: text("message_type").notNull().default("text"), // text, template, image, etc
+  templateName: text("template_name"), // if type is template
+  templateVariables: jsonb("template_variables"), // array of variables
+  metaMessageId: text("meta_message_id"), // wamid from Meta
+  metadata: jsonb("metadata"), // custom data from client system (e.g., boleto_id)
+  errorMessage: text("error_message"), // if status is failed
+  sentAt: timestamp("sent_at"),
+  deliveredAt: timestamp("delivered_at"),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  channelIdx: index("msg_channel_idx").on(table.channelId),
+  deptIdx: index("msg_dept_idx").on(table.departmentId),
+  contactIdx: index("msg_contact_idx").on(table.contactPhone),
+  statusIdx: index("msg_status_idx").on(table.status),
+  createdIdx: index("msg_created_idx").on(table.createdAt),
+  metaIdIdx: index("msg_meta_id_idx").on(table.metaMessageId),
+}));
+
+// ApiLogs Table - Audit trail for all API requests
+export const apiLogs = pgTable("api_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull(), // e.g., "/api/v1/send"
+  method: text("method").notNull(), // GET, POST, etc
+  requestPayload: jsonb("request_payload"), // incoming request body
+  responseStatus: integer("response_status").notNull(), // 200, 400, etc
+  responseBody: jsonb("response_body"), // response sent back
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  errorMessage: text("error_message"),
+  processingTimeMs: integer("processing_time_ms"), // time taken to process request
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  deptIdx: index("api_log_dept_idx").on(table.departmentId),
+  endpointIdx: index("api_log_endpoint_idx").on(table.endpoint),
+  statusIdx: index("api_log_status_idx").on(table.responseStatus),
+  createdIdx: index("api_log_created_idx").on(table.createdAt),
+}));
+
+// WebhooksConfig Table - Callback URLs per department for status updates
+export const webhooksConfig = pgTable("webhooks_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  callbackUrl: text("callback_url").notNull(), // where to send status updates
+  events: jsonb("events").notNull(), // array of events: ["message.sent", "message.delivered", "message.read"]
+  isActive: integer("is_active").notNull().default(1),
+  secret: text("secret"), // optional secret for webhook signature validation
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  deptIdx: index("webhook_dept_idx").on(table.departmentId),
+}));
+
+// Relations
+export const departmentsRelations = relations(departments, ({ many }) => ({
+  channels: many(channels),
+  messages: many(centralMessages),
+  apiLogs: many(apiLogs),
+  webhooks: many(webhooksConfig),
+}));
+
+export const channelsRelations = relations(channels, ({ one, many }) => ({
+  department: one(departments, {
+    fields: [channels.departmentId],
+    references: [departments.id],
+  }),
+  messages: many(centralMessages),
+}));
+
+export const centralMessagesRelations = relations(centralMessages, ({ one }) => ({
+  channel: one(channels, {
+    fields: [centralMessages.channelId],
+    references: [channels.id],
+  }),
+  department: one(departments, {
+    fields: [centralMessages.departmentId],
+    references: [departments.id],
+  }),
+}));
+
+export const apiLogsRelations = relations(apiLogs, ({ one }) => ({
+  department: one(departments, {
+    fields: [apiLogs.departmentId],
+    references: [departments.id],
+  }),
+}));
+
+export const webhooksConfigRelations = relations(webhooksConfig, ({ one }) => ({
+  department: one(departments, {
+    fields: [webhooksConfig.departmentId],
+    references: [departments.id],
+  }),
+}));
+
+// Insert Schemas with Zod validation
+export const insertDepartmentSchema = createInsertSchema(departments).omit({
+  id: true,
+  apiKeyHash: true, // will be generated server-side
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  name: z.string().min(2, "Nome deve ter no mínimo 2 caracteres").max(100),
+  monthlyBudgetLimit: z.number().int().min(0).optional(),
+  isActive: z.number().int().min(0).max(1).optional(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const insertChannelSchema = createInsertSchema(channels).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  departmentId: z.string().uuid("Department ID inválido"),
+  phoneNumber: z.string().regex(/^\d{10,15}$/, "Número de telefone inválido"),
+  metaPhoneId: z.string().min(1, "Meta Phone ID obrigatório"),
+  metaToken: z.string().min(10, "Meta Token obrigatório"),
+  isActive: z.number().int().min(0).max(1).optional(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export const insertMessageSchema = createInsertSchema(centralMessages).omit({
+  id: true,
+  channelId: true,
+  departmentId: true,
+  status: true,
+  metaMessageId: true,
+  errorMessage: true,
+  sentAt: true,
+  deliveredAt: true,
+  readAt: true,
+  createdAt: true,
+}).extend({
+  to: z.string().regex(/^\d{10,15}$/, "Número de telefone destinatário inválido"),
+  type: z.enum(["text", "template", "image", "document"]).default("text"),
+  content: z.string().optional(),
+  templateName: z.string().optional(),
+  templateVariables: z.array(z.string()).optional(),
+  metadata: z.record(z.any()).optional(),
+});
+
+export const insertWebhookConfigSchema = createInsertSchema(webhooksConfig).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  departmentId: z.string().uuid("Department ID inválido"),
+  callbackUrl: z.string().url("URL de callback inválida"),
+  events: z.array(z.string()).min(1, "Pelo menos um evento deve ser configurado"),
+  isActive: z.number().int().min(0).max(1).optional(),
+  secret: z.string().optional(),
+});
+
+// TypeScript Types
+export type Department = typeof departments.$inferSelect;
+export type InsertDepartment = z.infer<typeof insertDepartmentSchema>;
+
+export type Channel = typeof channels.$inferSelect;
+export type InsertChannel = z.infer<typeof insertChannelSchema>;
+
+export type CentralMessage = typeof centralMessages.$inferSelect;
+export type InsertMessage = z.infer<typeof insertMessageSchema>;
+
+export type ApiLog = typeof apiLogs.$inferSelect;
+
+export type WebhookConfig = typeof webhooksConfig.$inferSelect;
+export type InsertWebhookConfig = z.infer<typeof insertWebhookConfigSchema>;
+
+// API Response Types
+export interface SendMessageRequest {
+  to: string;
+  type: "text" | "template" | "image" | "document";
+  content?: string;
+  templateName?: string;
+  templateVariables?: string[];
+  metadata?: Record<string, any>;
+}
+
+export interface SendMessageResponse {
+  success: boolean;
+  messageId: string;
+  status: string;
+  error?: string;
+}
+
+export interface DepartmentWithApiKey extends Department {
+  apiKey?: string; // plain text API key (only returned on creation)
+}

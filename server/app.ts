@@ -8,6 +8,10 @@ import express, {
 } from "express";
 
 import { registerRoutes } from "./routes";
+import { validateAdminKey } from "./middleware/auth";
+
+// Validate critical security configuration on startup
+validateAdminKey();
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {

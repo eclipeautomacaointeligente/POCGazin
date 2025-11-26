@@ -1,38 +1,349 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { 
+  departments,
+  channels,
+  centralMessages,
+  apiLogs,
+  webhooksConfig,
+  type Department,
+  type InsertDepartment,
+  type Channel,
+  type InsertChannel,
+  type CentralMessage,
+  type ApiLog,
+  type WebhookConfig,
+  type InsertWebhookConfig,
+  type DepartmentWithApiKey,
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, and, desc, sql } from "drizzle-orm";
+import bcrypt from "bcrypt";
+import { nanoid } from "nanoid";
+import crypto from "crypto";
 
-// modify the interface with any CRUD methods
-// you might need
+const SALT_ROUNDS = 12; // bcrypt salt rounds for API key hashing
 
+/**
+ * Create SHA-256 fingerprint of API key for fast indexed lookup
+ * This allows constant-time database lookup before expensive bcrypt verification
+ */
+function createApiKeyFingerprint(apiKey: string): string {
+  return crypto.createHash('sha256').update(apiKey).digest('hex');
+}
+
+/**
+ * Storage Interface - Defines all CRUD operations for NexusCore
+ */
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Department operations
+  createDepartment(department: InsertDepartment): Promise<DepartmentWithApiKey>;
+  getDepartment(id: string): Promise<Department | undefined>;
+  getDepartmentByApiKey(apiKey: string): Promise<Department | undefined>;
+  listDepartments(): Promise<Department[]>;
+  updateDepartment(id: string, updates: Partial<InsertDepartment>): Promise<Department | undefined>;
+  deleteDepartment(id: string): Promise<boolean>;
+
+  // Channel operations
+  createChannel(channel: InsertChannel): Promise<Channel>;
+  getChannel(id: string): Promise<Channel | undefined>;
+  getChannelsByDepartment(departmentId: string): Promise<Channel[]>;
+  getActiveChannelForDepartment(departmentId: string): Promise<Channel | undefined>;
+  updateChannel(id: string, updates: Partial<InsertChannel>): Promise<Channel | undefined>;
+  deleteChannel(id: string): Promise<boolean>;
+  
+  // Message operations
+  createMessage(message: Omit<CentralMessage, 'id' | 'createdAt'>): Promise<CentralMessage>;
+  getMessage(id: string): Promise<CentralMessage | undefined>;
+  getMessagesByDepartment(departmentId: string, limit?: number): Promise<CentralMessage[]>;
+  getMessagesByContact(contactPhone: string): Promise<CentralMessage[]>;
+  updateMessageStatus(
+    id: string, 
+    status: CentralMessage['status'],
+    metaMessageId?: string
+  ): Promise<CentralMessage | undefined>;
+
+  // API Logs operations
+  createApiLog(log: Omit<ApiLog, 'id' | 'createdAt'>): Promise<ApiLog>;
+  getApiLogsByDepartment(departmentId: string, limit?: number): Promise<ApiLog[]>;
+
+  // Webhooks operations
+  createWebhook(webhook: InsertWebhookConfig): Promise<WebhookConfig>;
+  getWebhooksByDepartment(departmentId: string): Promise<WebhookConfig[]>;
+  updateWebhook(id: string, updates: Partial<InsertWebhookConfig>): Promise<WebhookConfig | undefined>;
+  deleteWebhook(id: string): Promise<boolean>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+/**
+ * DatabaseStorage - PostgreSQL implementation using Drizzle ORM
+ */
+export class DatabaseStorage implements IStorage {
+  
+  // ========== DEPARTMENT OPERATIONS ==========
+  
+  async createDepartment(department: InsertDepartment): Promise<DepartmentWithApiKey> {
+    // Generate a unique API key (format: sk_departmentname_randomstring)
+    const departmentSlug = department.name.toLowerCase().replace(/\s+/g, '_').substring(0, 20);
+    const apiKey = `sk_${departmentSlug}_${nanoid(32)}`;
+    
+    // Create SHA-256 fingerprint for fast indexed lookup
+    const apiKeyFingerprint = createApiKeyFingerprint(apiKey);
+    
+    // Hash the API key with bcrypt for secure storage
+    const apiKeyHash = await bcrypt.hash(apiKey, SALT_ROUNDS);
 
-  constructor() {
-    this.users = new Map();
+    const [newDepartment] = await db
+      .insert(departments)
+      .values({
+        ...department,
+        apiKeyHash,
+        apiKeyFingerprint,
+      })
+      .returning();
+
+    // Return department with plain-text API key (only shown once!)
+    return {
+      ...newDepartment,
+      apiKey, // This is the ONLY time the plain API key is exposed
+    };
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getDepartment(id: string): Promise<Department | undefined> {
+    const [department] = await db
+      .select()
+      .from(departments)
+      .where(eq(departments.id, id));
+    return department || undefined;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async getDepartmentByApiKey(apiKey: string): Promise<Department | undefined> {
+    // Create fingerprint for fast indexed lookup (O(1) instead of O(n))
+    const fingerprint = createApiKeyFingerprint(apiKey);
+    
+    // Fast lookup using indexed fingerprint column
+    const [department] = await db
+      .select()
+      .from(departments)
+      .where(eq(departments.apiKeyFingerprint, fingerprint));
+    
+    if (!department) {
+      return undefined;
+    }
+    
+    // Verify with bcrypt for security (only one comparison instead of N)
+    const isMatch = await bcrypt.compare(apiKey, department.apiKeyHash);
+    
+    if (!isMatch) {
+      // Fingerprint collision (extremely rare with SHA-256, but handle it)
+      console.warn('[Storage] API key fingerprint collision detected');
+      return undefined;
+    }
+    
+    return department;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async listDepartments(): Promise<Department[]> {
+    return await db
+      .select()
+      .from(departments)
+      .orderBy(desc(departments.createdAt));
+  }
+
+  async updateDepartment(id: string, updates: Partial<InsertDepartment>): Promise<Department | undefined> {
+    const [updated] = await db
+      .update(departments)
+      .set({
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(departments.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteDepartment(id: string): Promise<boolean> {
+    const result = await db
+      .delete(departments)
+      .where(eq(departments.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
+  // ========== CHANNEL OPERATIONS ==========
+
+  async createChannel(channel: InsertChannel): Promise<Channel> {
+    const [newChannel] = await db
+      .insert(channels)
+      .values(channel)
+      .returning();
+    return newChannel;
+  }
+
+  async getChannel(id: string): Promise<Channel | undefined> {
+    const [channel] = await db
+      .select()
+      .from(channels)
+      .where(eq(channels.id, id));
+    return channel || undefined;
+  }
+
+  async getChannelsByDepartment(departmentId: string): Promise<Channel[]> {
+    return await db
+      .select()
+      .from(channels)
+      .where(eq(channels.departmentId, departmentId))
+      .orderBy(desc(channels.createdAt));
+  }
+
+  async getActiveChannelForDepartment(departmentId: string): Promise<Channel | undefined> {
+    const [channel] = await db
+      .select()
+      .from(channels)
+      .where(
+        and(
+          eq(channels.departmentId, departmentId),
+          eq(channels.isActive, 1)
+        )
+      )
+      .limit(1);
+    return channel || undefined;
+  }
+
+  async updateChannel(id: string, updates: Partial<InsertChannel>): Promise<Channel | undefined> {
+    const [updated] = await db
+      .update(channels)
+      .set({
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(channels.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteChannel(id: string): Promise<boolean> {
+    const result = await db
+      .delete(channels)
+      .where(eq(channels.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
+  // ========== MESSAGE OPERATIONS ==========
+
+  async createMessage(message: Omit<CentralMessage, 'id' | 'createdAt'>): Promise<CentralMessage> {
+    const [newMessage] = await db
+      .insert(centralMessages)
+      .values(message as any)
+      .returning();
+    return newMessage;
+  }
+
+  async getMessage(id: string): Promise<CentralMessage | undefined> {
+    const [message] = await db
+      .select()
+      .from(centralMessages)
+      .where(eq(centralMessages.id, id));
+    return message || undefined;
+  }
+
+  async getMessagesByDepartment(departmentId: string, limit: number = 100): Promise<CentralMessage[]> {
+    return await db
+      .select()
+      .from(centralMessages)
+      .where(eq(centralMessages.departmentId, departmentId))
+      .orderBy(desc(centralMessages.createdAt))
+      .limit(limit);
+  }
+
+  async getMessagesByContact(contactPhone: string): Promise<CentralMessage[]> {
+    return await db
+      .select()
+      .from(centralMessages)
+      .where(eq(centralMessages.contactPhone, contactPhone))
+      .orderBy(desc(centralMessages.createdAt));
+  }
+
+  async updateMessageStatus(
+    id: string,
+    status: CentralMessage['status'],
+    metaMessageId?: string
+  ): Promise<CentralMessage | undefined> {
+    const updateData: any = { status };
+    
+    if (metaMessageId) {
+      updateData.metaMessageId = metaMessageId;
+    }
+
+    // Set timestamps based on status
+    if (status === 'sent') {
+      updateData.sentAt = new Date();
+    } else if (status === 'delivered') {
+      updateData.deliveredAt = new Date();
+    } else if (status === 'read') {
+      updateData.readAt = new Date();
+    }
+
+    const [updated] = await db
+      .update(centralMessages)
+      .set(updateData)
+      .where(eq(centralMessages.id, id))
+      .returning();
+    
+    return updated || undefined;
+  }
+
+  // ========== API LOGS OPERATIONS ==========
+
+  async createApiLog(log: Omit<ApiLog, 'id' | 'createdAt'>): Promise<ApiLog> {
+    const [newLog] = await db
+      .insert(apiLogs)
+      .values(log as any)
+      .returning();
+    return newLog;
+  }
+
+  async getApiLogsByDepartment(departmentId: string, limit: number = 100): Promise<ApiLog[]> {
+    return await db
+      .select()
+      .from(apiLogs)
+      .where(eq(apiLogs.departmentId, departmentId))
+      .orderBy(desc(apiLogs.createdAt))
+      .limit(limit);
+  }
+
+  // ========== WEBHOOKS OPERATIONS ==========
+
+  async createWebhook(webhook: InsertWebhookConfig): Promise<WebhookConfig> {
+    const [newWebhook] = await db
+      .insert(webhooksConfig)
+      .values(webhook)
+      .returning();
+    return newWebhook;
+  }
+
+  async getWebhooksByDepartment(departmentId: string): Promise<WebhookConfig[]> {
+    return await db
+      .select()
+      .from(webhooksConfig)
+      .where(eq(webhooksConfig.departmentId, departmentId));
+  }
+
+  async updateWebhook(id: string, updates: Partial<InsertWebhookConfig>): Promise<WebhookConfig | undefined> {
+    const [updated] = await db
+      .update(webhooksConfig)
+      .set({
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(webhooksConfig.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteWebhook(id: string): Promise<boolean> {
+    const result = await db
+      .delete(webhooksConfig)
+      .where(eq(webhooksConfig.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
   }
 }
 
-export const storage = new MemStorage();
+// Export singleton instance
+export const storage = new DatabaseStorage();
