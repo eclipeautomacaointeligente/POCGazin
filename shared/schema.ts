@@ -16,11 +16,11 @@ import { z } from "zod";
 // Enums
 export const messageDirectionEnum = pgEnum("message_direction", ["IN", "OUT"]);
 export const messageStatusEnum = pgEnum("message_status", [
-  "queued",
-  "sent",
-  "delivered",
-  "read",
-  "failed"
+  "pendente",
+  "enviada",
+  "entregue",
+  "lida",
+  "falhou"
 ]);
 
 // Departments Table - Central tenant/department management
@@ -71,7 +71,8 @@ export const centralMessages = pgTable("central_messages", {
   metadata: jsonb("metadata"), // custom data from client system (e.g., boleto_id)
   errorMessage: text("error_message"), // if status is failed
   errorCode: text("error_code"), // error code from Meta API (e.g., 131047)
-  costCents: integer("cost_cents").default(0), // cost in cents (for budget tracking)
+  costCents: integer("cost_cents").default(0), // cost in BRL cents (Brazilian Real)
+  exchangeRateBRL: text("exchange_rate_brl"), // USD to BRL exchange rate used for conversion (e.g., "5.25")
   sentAt: timestamp("sent_at"),
   deliveredAt: timestamp("delivered_at"),
   readAt: timestamp("read_at"),

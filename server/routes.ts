@@ -167,6 +167,112 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ========== ADMIN CHANNEL ENDPOINTS ==========
+  
+  /**
+   * GET /api/v1/admin/channels
+   * List all channels across all departments (admin only)
+   */
+  app.get('/api/v1/admin/channels', authenticateAdmin, async (req, res, next) => {
+    try {
+      const channels = await storage.getAllChannels();
+      
+      res.json({
+        success: true,
+        data: channels,
+        count: channels.length,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * POST /api/v1/admin/channels
+   * Create a new WhatsApp channel for any department (admin only)
+   */
+  app.post('/api/v1/admin/channels', authenticateAdmin, async (req, res, next) => {
+    try {
+      const validation = insertChannelSchema.safeParse(req.body);
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Validation failed',
+          details: validation.error.errors,
+        });
+      }
+
+      const channel = await storage.createChannel(validation.data);
+      
+      Logger.info(`Channel created (admin): ${channel.phoneNumber} for department ${validation.data.departmentId}`);
+
+      res.status(201).json({
+        success: true,
+        data: channel,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/v1/admin/channels/:id
+   * Update any channel (admin only)
+   */
+  app.patch('/api/v1/admin/channels/:id', authenticateAdmin, async (req, res, next) => {
+    try {
+      const updates = insertChannelSchema.partial().parse(req.body);
+      const updated = await storage.updateChannel(req.params.id, updates);
+      
+      if (!updated) {
+        return res.status(404).json({
+          success: false,
+          error: 'Channel not found',
+        });
+      }
+
+      Logger.info(`Channel updated (admin): ${updated.phoneNumber}`);
+
+      res.json({
+        success: true,
+        data: updated,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * DELETE /api/v1/admin/channels/:id
+   * Delete any channel (admin only)
+   */
+  app.delete('/api/v1/admin/channels/:id', authenticateAdmin, async (req, res, next) => {
+    try {
+      const deleted = await storage.deleteChannel(req.params.id);
+      
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          error: 'Channel not found',
+        });
+      }
+
+      Logger.info(`Channel deleted (admin): ${req.params.id}`);
+
+      res.json({
+        success: true,
+        message: 'Channel deleted successfully',
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // ========== CHANNEL ENDPOINTS (Department-scoped) ==========
 
   /**

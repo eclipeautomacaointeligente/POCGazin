@@ -48,6 +48,7 @@ export interface IStorage {
   // Channel operations
   createChannel(channel: InsertChannel): Promise<Channel>;
   getChannel(id: string): Promise<Channel | undefined>;
+  getAllChannels(): Promise<(Channel & { department?: Department })[]>;
   getChannelsByDepartment(departmentId: string): Promise<Channel[]>;
   getActiveChannelForDepartment(departmentId: string): Promise<Channel | undefined>;
   getChannelByMetaPhoneNumberId(metaPhoneNumberId: string): Promise<Channel | undefined>;
@@ -60,7 +61,7 @@ export interface IStorage {
     channelId: string;
     direction: 'IN' | 'OUT';
     contactPhone: string;
-    status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+    status?: 'pendente' | 'enviada' | 'entregue' | 'lida' | 'falhou';
     content?: string | null;
     messageType?: string;
     templateName?: string | null;
@@ -224,6 +225,22 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(channels.createdAt));
   }
 
+  async getAllChannels(): Promise<(Channel & { department?: Department })[]> {
+    const results = await db
+      .select({
+        channel: channels,
+        department: departments,
+      })
+      .from(channels)
+      .leftJoin(departments, eq(channels.departmentId, departments.id))
+      .orderBy(desc(channels.createdAt));
+
+    return results.map(row => ({
+      ...row.channel,
+      department: row.department || undefined,
+    }));
+  }
+
   async getActiveChannelForDepartment(departmentId: string): Promise<Channel | undefined> {
     const [channel] = await db
       .select()
@@ -272,7 +289,7 @@ export class DatabaseStorage implements IStorage {
     channelId: string;
     direction: 'IN' | 'OUT';
     contactPhone: string;
-    status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+    status?: 'pendente' | 'enviada' | 'entregue' | 'lida' | 'falhou';
     content?: string | null;
     messageType?: string;
     templateName?: string | null;
