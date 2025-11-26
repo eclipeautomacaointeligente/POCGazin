@@ -50,11 +50,29 @@ export interface IStorage {
   getChannel(id: string): Promise<Channel | undefined>;
   getChannelsByDepartment(departmentId: string): Promise<Channel[]>;
   getActiveChannelForDepartment(departmentId: string): Promise<Channel | undefined>;
+  getChannelByMetaPhoneNumberId(metaPhoneNumberId: string): Promise<Channel | undefined>;
   updateChannel(id: string, updates: Partial<InsertChannel>): Promise<Channel | undefined>;
   deleteChannel(id: string): Promise<boolean>;
   
   // Message operations
-  createMessage(message: Omit<CentralMessage, 'id' | 'createdAt'>): Promise<CentralMessage>;
+  createMessage(message: {
+    departmentId: string;
+    channelId: string;
+    direction: 'IN' | 'OUT';
+    contactPhone: string;
+    status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+    content?: string | null;
+    messageType?: string;
+    templateName?: string | null;
+    templateVariables?: any;
+    metaMessageId?: string | null;
+    metadata?: any;
+    errorMessage?: string | null;
+    costCents?: number;
+    sentAt?: Date | null;
+    deliveredAt?: Date | null;
+    readAt?: Date | null;
+  }): Promise<CentralMessage>;
   getMessage(id: string): Promise<CentralMessage | undefined>;
   getMessagesByDepartment(departmentId: string, limit?: number): Promise<CentralMessage[]>;
   getMessagesByContact(contactPhone: string): Promise<CentralMessage[]>;
@@ -219,6 +237,14 @@ export class DatabaseStorage implements IStorage {
     return channel || undefined;
   }
 
+  async getChannelByMetaPhoneNumberId(metaPhoneNumberId: string): Promise<Channel | undefined> {
+    const [channel] = await db
+      .select()
+      .from(channels)
+      .where(eq(channels.metaPhoneId, metaPhoneNumberId));
+    return channel || undefined;
+  }
+
   async updateChannel(id: string, updates: Partial<InsertChannel>): Promise<Channel | undefined> {
     const [updated] = await db
       .update(channels)
@@ -240,7 +266,24 @@ export class DatabaseStorage implements IStorage {
 
   // ========== MESSAGE OPERATIONS ==========
 
-  async createMessage(message: Omit<CentralMessage, 'id' | 'createdAt'>): Promise<CentralMessage> {
+  async createMessage(message: {
+    departmentId: string;
+    channelId: string;
+    direction: 'IN' | 'OUT';
+    contactPhone: string;
+    status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+    content?: string | null;
+    messageType?: string;
+    templateName?: string | null;
+    templateVariables?: any;
+    metaMessageId?: string | null;
+    metadata?: any;
+    errorMessage?: string | null;
+    costCents?: number;
+    sentAt?: Date | null;
+    deliveredAt?: Date | null;
+    readAt?: Date | null;
+  }): Promise<CentralMessage> {
     const [newMessage] = await db
       .insert(centralMessages)
       .values(message as any)

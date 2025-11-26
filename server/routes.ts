@@ -706,8 +706,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   /**
    * POST /api/v1/webhooks/meta
-   * Receive status updates from Meta WhatsApp Business API
-   * Validates signature, updates message status, forwards to department callbacks
+   * Receive messages and status updates from Meta WhatsApp Business API
+   * Validates signature, processes events, forwards to department callbacks
    */
   app.post('/api/v1/webhooks/meta', async (req, res, next) => {
     try {
@@ -734,86 +734,178 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Parse the webhook event
-      const statusUpdate = metaWrapper.parseWebhookEvent(req.body);
+      const webhookEvent = metaWrapper.parseWebhookEvent(req.body);
       
-      if (!statusUpdate) {
+      if (!webhookEvent) {
         Logger.warn('Could not parse webhook event from Meta');
         return res.sendStatus(400);
       }
 
-      console.log('[Webhook] Status update received:', statusUpdate);
+      console.log('[Webhook] Event received:', webhookEvent.type, webhookEvent);
 
-      // Find the message by Meta message ID
-      const message = await storage.getMessageByMetaId(statusUpdate.messageId);
-      
-      if (!message) {
-        Logger.warn(`Message not found for wamid: ${statusUpdate.messageId}`);
-        // Return 200 anyway - Meta doesn't need to know about our internal state
-        return res.sendStatus(200);
+      // Handle incoming messages
+      if (webhookEvent.type === 'message') {
+        // Find the channel by Meta Phone Number ID
+        const channel = await storage.getChannelByMetaPhoneNumberId(webhookEvent.phoneNumberId || '');
+        
+        if (!channel) {
+          Logger.warn(`Channel not found for phone number ID: ${webhookEvent.phoneNumberId}`);
+          // Return 200 anyway - Meta doesn't need to know about our internal state
+          return res.sendStatus(200);
+        }
+
+        // Create inbound message record
+        const inboundMessage = await storage.createMessage({
+          departmentId: channel.departmentId,
+          channelId: channel.id,
+          direction: 'IN',
+          contactPhone: webhookEvent.from || '',
+          messageType: webhookEvent.messageType || 'text',
+          content: webhookEvent.content || '',
+          metaMessageId: webhookEvent.messageId,
+          status: 'delivered',
+          metadata: webhookEvent.metadata,
+        });
+
+        Logger.info(
+          `Inbound message received: ${inboundMessage.id} from ${webhookEvent.from}`,
+          channel.departmentId
+        );
+
+        console.log(`[Webhook] Inbound message saved: ${inboundMessage.id}`);
+        console.log(`[Webhook] From: ${webhookEvent.from}`);
+        console.log(`[Webhook] Content: ${webhookEvent.content}`);
+
+        // Respond to Meta immediately
+        res.sendStatus(200);
+
+        // Forward to department webhooks (async)
+        setImmediate(async () => {
+          try {
+            const webhooks = await storage.getWebhooksByDepartment(channel.departmentId);
+            
+            for (const webhook of webhooks) {
+              if (webhook.isActive === 0) continue;
+
+              const events = webhook.events as string[];
+              if (!events.includes('message.received')) continue;
+
+              try {
+                const callbackPayload = {
+                  event: 'message.received',
+                  messageId: inboundMessage.id,
+                  metaMessageId: webhookEvent.messageId,
+                  from: webhookEvent.from,
+                  type: webhookEvent.messageType,
+                  content: webhookEvent.content,
+                  timestamp: webhookEvent.timestamp,
+                  metadata: webhookEvent.metadata,
+                  channel: {
+                    id: channel.id,
+                    phoneNumber: channel.phoneNumber,
+                  },
+                };
+
+                await fetch(webhook.callbackUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Nexus-Signature': webhook.secret || '',
+                  },
+                  body: JSON.stringify(callbackPayload),
+                  signal: AbortSignal.timeout(10000),
+                });
+
+                Logger.info(`Forwarded message.received to ${webhook.callbackUrl}`, channel.departmentId);
+
+              } catch (error) {
+                Logger.error(`Failed to forward webhook to ${webhook.callbackUrl}`, channel.departmentId, error);
+              }
+            }
+          } catch (error) {
+            Logger.error('Error forwarding webhooks', channel.departmentId, error);
+          }
+        });
+
+        return;
       }
 
-      // Update message status with Meta-provided timestamp
-      await storage.updateMessageStatus(
-        message.id, 
-        statusUpdate.status,
-        undefined,
-        statusUpdate.timestamp
-      );
-
-      Logger.info(
-        `Message ${message.id} status updated to ${statusUpdate.status}`,
-        message.departmentId
-      );
-
-      // Respond to Meta immediately (they require 200 within 20 seconds)
-      res.sendStatus(200);
-
-      // Forward to department's configured webhooks (async, don't block Meta's response)
-      setImmediate(async () => {
-        try {
-          const webhooks = await storage.getWebhooksByDepartment(message.departmentId);
-          
-          for (const webhook of webhooks) {
-            if (webhook.isActive === 0) continue;
-
-            // Check if this webhook wants this event type
-            const eventType = `message.${statusUpdate.status}`;
-            const events = webhook.events as string[];
-            
-            if (!events.includes(eventType)) continue;
-
-            // Forward the event to department's callback URL
-            try {
-              const callbackPayload = {
-                event: eventType,
-                messageId: message.id,
-                metaMessageId: statusUpdate.messageId,
-                status: statusUpdate.status,
-                timestamp: statusUpdate.timestamp,
-                contactPhone: message.contactPhone,
-                metadata: message.metadata,
-              };
-
-              await fetch(webhook.callbackUrl, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Nexus-Signature': webhook.secret || '',
-                },
-                body: JSON.stringify(callbackPayload),
-                signal: AbortSignal.timeout(10000), // 10 second timeout
-              });
-
-              Logger.info(`Forwarded ${eventType} to ${webhook.callbackUrl}`, message.departmentId);
-
-            } catch (error) {
-              Logger.error(`Failed to forward webhook to ${webhook.callbackUrl}`, message.departmentId, error);
-            }
-          }
-        } catch (error) {
-          Logger.error('Error forwarding webhooks', message.departmentId, error);
+      // Handle status updates
+      if (webhookEvent.type === 'status') {
+        // Find the message by Meta message ID
+        const message = await storage.getMessageByMetaId(webhookEvent.messageId);
+        
+        if (!message) {
+          Logger.warn(`Message not found for wamid: ${webhookEvent.messageId}`);
+          return res.sendStatus(200);
         }
-      });
+
+        // Update message status with Meta-provided timestamp
+        await storage.updateMessageStatus(
+          message.id, 
+          webhookEvent.status!,
+          undefined,
+          webhookEvent.timestamp
+        );
+
+        Logger.info(
+          `Message ${message.id} status updated to ${webhookEvent.status}`,
+          message.departmentId
+        );
+
+        // Respond to Meta immediately
+        res.sendStatus(200);
+
+        // Forward to department's configured webhooks (async)
+        setImmediate(async () => {
+          try {
+            const webhooks = await storage.getWebhooksByDepartment(message.departmentId);
+            
+            for (const webhook of webhooks) {
+              if (webhook.isActive === 0) continue;
+
+              const eventType = `message.${webhookEvent.status}`;
+              const events = webhook.events as string[];
+              
+              if (!events.includes(eventType)) continue;
+
+              try {
+                const callbackPayload = {
+                  event: eventType,
+                  messageId: message.id,
+                  metaMessageId: webhookEvent.messageId,
+                  status: webhookEvent.status,
+                  timestamp: webhookEvent.timestamp,
+                  contactPhone: message.contactPhone,
+                  metadata: message.metadata,
+                };
+
+                await fetch(webhook.callbackUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Nexus-Signature': webhook.secret || '',
+                  },
+                  body: JSON.stringify(callbackPayload),
+                  signal: AbortSignal.timeout(10000),
+                });
+
+                Logger.info(`Forwarded ${eventType} to ${webhook.callbackUrl}`, message.departmentId);
+
+              } catch (error) {
+                Logger.error(`Failed to forward webhook to ${webhook.callbackUrl}`, message.departmentId, error);
+              }
+            }
+          } catch (error) {
+            Logger.error('Error forwarding webhooks', message.departmentId, error);
+          }
+        });
+
+        return;
+      }
+
+      // Unknown event type
+      res.sendStatus(200);
 
     } catch (error) {
       Logger.error('Error processing Meta webhook', undefined, error);

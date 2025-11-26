@@ -170,12 +170,18 @@ export class MetaWrapper {
 
   /**
    * Parse webhook events from Meta
-   * Used to update message status (delivered, read, etc.)
+   * Handles both status updates and incoming messages
    */
   parseWebhookEvent(webhookPayload: any): {
+    type: 'status' | 'message';
     messageId: string;
-    status: 'sent' | 'delivered' | 'read' | 'failed';
+    status?: 'sent' | 'delivered' | 'read' | 'failed';
     timestamp: Date;
+    from?: string;
+    phoneNumberId?: string;
+    messageType?: string;
+    content?: string;
+    metadata?: any;
   } | null {
     try {
       // Meta webhook structure varies by event type
@@ -184,6 +190,7 @@ export class MetaWrapper {
       const value = changes?.value;
 
       if (!value) {
+        console.log('[MetaWrapper] No value in webhook payload');
         return null;
       }
 
@@ -191,12 +198,83 @@ export class MetaWrapper {
       if (value.statuses && value.statuses.length > 0) {
         const status = value.statuses[0];
         return {
+          type: 'status',
           messageId: status.id,
           status: status.status as any,
           timestamp: new Date(parseInt(status.timestamp) * 1000),
         };
       }
 
+      // Handle incoming messages
+      if (value.messages && value.messages.length > 0) {
+        const message = value.messages[0];
+        const contact = value.contacts?.[0];
+        const phoneNumberId = value.metadata?.phone_number_id;
+
+        let content = '';
+        let metadata: any = {};
+
+        // Extract content based on message type
+        switch (message.type) {
+          case 'text':
+            content = message.text?.body || '';
+            break;
+          case 'image':
+            content = message.image?.id || '';
+            metadata = { caption: message.image?.caption, mime_type: message.image?.mime_type };
+            break;
+          case 'document':
+            content = message.document?.id || '';
+            metadata = { 
+              filename: message.document?.filename, 
+              caption: message.document?.caption,
+              mime_type: message.document?.mime_type 
+            };
+            break;
+          case 'audio':
+            content = message.audio?.id || '';
+            metadata = { mime_type: message.audio?.mime_type };
+            break;
+          case 'video':
+            content = message.video?.id || '';
+            metadata = { caption: message.video?.caption, mime_type: message.video?.mime_type };
+            break;
+          case 'location':
+            content = `${message.location?.latitude},${message.location?.longitude}`;
+            metadata = { 
+              name: message.location?.name, 
+              address: message.location?.address 
+            };
+            break;
+          case 'button':
+            content = message.button?.text || message.button?.payload || '';
+            break;
+          case 'interactive':
+            content = message.interactive?.button_reply?.title || 
+                     message.interactive?.list_reply?.title || '';
+            metadata = message.interactive;
+            break;
+          default:
+            content = JSON.stringify(message);
+        }
+
+        return {
+          type: 'message',
+          messageId: message.id,
+          timestamp: new Date(parseInt(message.timestamp) * 1000),
+          from: message.from,
+          phoneNumberId: phoneNumberId,
+          messageType: message.type,
+          content: content,
+          metadata: {
+            ...metadata,
+            contactName: contact?.profile?.name,
+            waId: contact?.wa_id,
+          },
+        };
+      }
+
+      console.log('[MetaWrapper] Unknown webhook event type:', JSON.stringify(webhookPayload).substring(0, 200));
       return null;
     } catch (error) {
       console.error('[MetaWrapper] Error parsing webhook event:', error);
