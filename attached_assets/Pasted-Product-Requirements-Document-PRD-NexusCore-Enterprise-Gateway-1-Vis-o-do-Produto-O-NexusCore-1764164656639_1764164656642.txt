@@ -1,0 +1,85 @@
+Product Requirements Document (PRD) - NexusCore Enterprise Gateway
+1. Visão do Produto
+O NexusCore será a espinha dorsal de comunicação da empresa. Em vez de apenas um sistema de cobrança, ele funcionará como um API Gateway Centralizado de WhatsApp.
+Sistemas satélites (ERP Financeiro, CRM de Vendas, Sistema de Logística, RH) se conectarão ao NexusCore via API interna para disparar mensagens. O NexusCore gerencia as credenciais da Meta, roteia a mensagem pelo número (Sender ID) correto do departamento, grava o log centralizado e expõe dashboards gerenciais unificados.
+2. Arquitetura do Sistema (High-Level)
+2.1. O Conceito de "Hub & Spoke"
+Hub (NexusCore): O sistema central que detém o banco de dados, a conexão com a Meta e os Dashboards.
+Spokes (Clientes Internos): Os outros softwares da empresa (Ex: O sistema legado de cobrança, o App de entregas) que consomem a API do NexusCore.
+2.2. Stack Tecnológica
+Core API: Node.js (NestJS ou Express) - Focado em alta performance e organização modular.
+Database: PostgreSQL (Relacional robusto).
+Queue System: Redis + BullMQ (Crucial: para gerenciar filas de diferentes departamentos sem engarrafar o envio).
+Frontend (Dashboard): React + Tailwind + Recharts (para gráficos gerenciais).
+3. Funcionalidades Principais (Core Features)
+3.1. Gestão Multi-Tenant (Departamentos)
+Cadastro de Áreas: O Admin cria "Departamentos" (Financeiro, Comercial, Logística, RH).
+Gestão de Canais (WABA IDs): Cada departamento pode ter um ou mais números de WhatsApp (Phone Number IDs) vinculados.
+Ex: Financeiro usa o número final 0001. Comercial usa o final 0002.
+Geração de Credenciais: O sistema gera API_KEY e SECRET_KEY específicas para cada Departamento. Isso garante que o sistema de RH não consiga enviar mensagens usando o número do Financeiro.
+3.2. A "Nexus Internal API" (O Produto para TI)
+O sistema deve expor endpoints para que os devs da empresa integrem seus softwares:
+POST /v1/messages -> Recebe a requisição do ERP, valida a API_KEY do departamento, identifica qual número de WhatsApp usar e enfileira o envio.
+WEBHOOK /v1/events -> O NexusCore recebe o status da Meta (Lido/Entregue) e faz um "repasse" (forward) via webhook para o sistema de origem, se configurado.
+3.3. Data Lake Centralizado (O "Big Brother" Corporativo)
+Timeline Unificada: O banco de dados armazena todas as mensagens de todos os departamentos numa tabela única particionada.
+Auditoria Global: O Diretor pode buscar um número de cliente (ex: 1199999-9999) e ver:
+08:00 - Recebeu boleto do Financeiro.
+09:30 - Falou com o Vendedor sobre um novo pedido.
+14:00 - Recebeu rastreio da Logística.
+Tudo numa única tela cronológica.
+3.4. Dashboard Executivo (BI em Tempo Real)
+Visão do Diretor:
+Volume de mensagens por Departamento (Pizza Chart).
+Custo estimado (baseado na tabela de preços da Meta por categoria de conversa).
+Taxa de resposta global.
+Filtros Avançados: Filtrar logs por department_id, status, date_range.
+3.5. Funcionalidade Híbrida (Disparo Manual + API)
+O sistema mantém a funcionalidade original (upload de CSV) para departamentos que não têm sistemas integrados. O usuário do Financeiro pode logar no painel, subir o CSV e o sistema usa o mesmo "pipeline" de envio da API.
+4. Diferenciais de Inteligência ("Mega Criatividade")
+A. Roteamento Inteligente de Entrada (Smart Inbound Routing)
+Quando um cliente envia uma mensagem para um número, o NexusCore identifica o destino. Mas e se o cliente manda mensagem no número errado?
+Feature: Se o cliente falar "Quero comprar" no número do Financeiro, a IA (OpenAI) analisa a intenção, classifica como "Vendas" e o NexusCore alerta o departamento Comercial ou transfere o chat automaticamente (se os números estiverem na mesma WABA).
+B. Limitador de Custos (Budget Control)
+O Diretor pode definir um limite de gastos mensais para o Marketing. Se o Marketing tentar enviar 1 milhão de mensagens via API, o NexusCore bloqueia e avisa que o orçamento estourou.
+C. Análise de Sentimento Cruzada
+Monitorar se um cliente está irritado com o Suporte (negativo) e bloquear temporariamente o envio de promoções de Vendas (para evitar churn). O sistema central "protege" o cliente de receber spam quando está com um problema aberto.
+5. Estrutura de Banco de Dados (Schema Expandido)
+A IA deve focar nestas relações:
+Departments:
+id, name, api_key_hash, monthly_budget_limit.
+Channels (Números de WhatsApp):
+id, department_id (FK), phone_number, meta_phone_id, meta_token.
+ApiLogs (Para debug de TI):
+id, department_id, request_payload, response_status, timestamp.
+CentralMessages (Tabela Mestre):
+id, channel_id (FK), department_id (FK), contact_phone, direction (IN/OUT), content, status, meta_message_id.
+WebhooksConfig:
+department_id, callback_url (Onde o Nexus deve avisar quando a mensagem chegar).
+6. Documentação da API Interna (Para a IA implementar)
+A IA deve gerar automaticamente uma documentação Swagger/OpenAPI para estes endpoints:
+Endpoint de Envio (Usado pelos sistemas da empresa):
+POST /api/v1/send
+Headers: { "X-Nexus-Token": "sk_financeiro_123" }
+Body: {
+  "to": "5511999999999",
+  "type": "template",
+  "template_name": "boleto_vencimento",
+  "variables": ["João", "R$ 50,00"],
+  "metadata": { "boleto_id": "998877" } // ID interno do sistema financeiro para rastreio
+}
+
+
+Resposta do Nexus:
+{
+  "success": true,
+  "message_id": "wamid.HBgLM...",
+  "status": "queued"
+}
+
+
+7. Instruções Especiais para a IA de Codificação (Replit)
+Segregação de Logs: Ao criar o Logger, garanta que cada log de erro ou sucesso esteja "tageado" com o ID do departamento. Isso é vital para saber quem causou o erro.
+Abstração da Meta: Crie uma Class/Service chamada MetaWrapper. Os departamentos não devem saber como a API da Meta funciona. O MetaWrapper recebe texto simples e converte para o JSON complexo que o Zuckerberg exige.
+Filas Independentes: Use BullMQ. Crie uma fila queue_financeiro, queue_logistica, etc. Se o Marketing disparar 50 mil mensagens, isso não pode atrasar o envio de um código de 2FA do TI. Prioridade de filas é essencial.
+Interface de Admin: Crie uma tela "Super Admin" onde eu possa criar novos Departamentos e revogar API Keys com um clique.
