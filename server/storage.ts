@@ -56,6 +56,7 @@ export interface IStorage {
   getMessagesByDepartment(departmentId: string, limit?: number): Promise<CentralMessage[]>;
   getMessagesByContact(contactPhone: string): Promise<CentralMessage[]>;
   getMessageByMetaId(metaMessageId: string): Promise<CentralMessage | undefined>;
+  getMonthlySpendingByDepartment(departmentId: string, startDate: Date, endDate: Date): Promise<number>;
   updateMessageStatus(
     id: string, 
     status: CentralMessage['status'],
@@ -268,6 +269,28 @@ export class DatabaseStorage implements IStorage {
       .from(centralMessages)
       .where(eq(centralMessages.metaMessageId, metaMessageId));
     return message || undefined;
+  }
+
+  async getMonthlySpendingByDepartment(
+    departmentId: string,
+    startDate: Date,
+    endDate: Date
+  ): Promise<number> {
+    // Use DB aggregation for efficient monthly spending calculation
+    // Include ALL messages except failed ones (queued messages reserve budget immediately)
+    const result = await db
+      .select({ total: sql<number>`COALESCE(SUM(${centralMessages.costCents}), 0)` })
+      .from(centralMessages)
+      .where(
+        and(
+          eq(centralMessages.departmentId, departmentId),
+          sql`${centralMessages.createdAt} >= ${startDate.toISOString()}`,
+          sql`${centralMessages.createdAt} <= ${endDate.toISOString()}`,
+          sql`${centralMessages.status} != 'failed'` // Don't count failed messages
+        )
+      );
+
+    return Number(result[0]?.total || 0);
   }
 
   async updateMessageStatus(

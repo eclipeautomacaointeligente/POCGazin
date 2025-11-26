@@ -5,6 +5,7 @@ import { authenticate, authenticateAdmin, checkResourceOwnership } from "./middl
 import { requestLogger, auditLogger, errorHandler, notFoundHandler, Logger } from "./middleware/logger";
 import { queueManager } from "./services/queue-manager";
 import { metaWrapper } from "./services/meta-wrapper";
+import { BudgetManager } from "./services/budget-manager";
 import { 
   insertDepartmentSchema, 
   insertChannelSchema, 
@@ -16,6 +17,9 @@ import {
 import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  
+  // Initialize budget manager
+  const budgetManager = new BudgetManager(storage);
   
   // Apply global middleware
   app.use(requestLogger);
@@ -323,6 +327,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
+      // Calculate message cost
+      const messageCost = budgetManager.calculateMessageCost(messageData.type);
+
+      // Check budget before processing message
+      const budgetCheck = await budgetManager.checkBudget(departmentId, messageCost);
+      
+      if (!budgetCheck.allowed) {
+        Logger.warn(
+          `Message blocked due to budget limit: ${budgetCheck.reason}`,
+          departmentId
+        );
+        
+        return res.status(402).json({
+          success: false,
+          error: budgetCheck.reason,
+          code: 'BUDGET_EXCEEDED',
+          budget: {
+            currentSpending: budgetCheck.currentSpending / 100, // convert to BRL
+            limit: budgetCheck.limit / 100,
+            remaining: budgetCheck.remaining / 100,
+          },
+        });
+      }
+
       // Create message record in database (status: queued)
       const message = await storage.createMessage({
         channelId: channel.id,
@@ -335,6 +363,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         templateName: messageData.templateName || null,
         templateVariables: messageData.templateVariables as any,
         metadata: messageData.metadata as any,
+        costCents: messageCost, // Track cost for budget
         metaMessageId: null,
         errorMessage: null,
         sentAt: null,
@@ -364,6 +393,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       res.status(202).json(response); // 202 Accepted
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/v1/budget
+   * Get budget summary for authenticated department
+   */
+  app.get('/api/v1/budget', authenticate, async (req, res, next) => {
+    try {
+      const summary = await budgetManager.getBudgetSummary(req.departmentId!);
+      
+      res.json({
+        success: true,
+        data: {
+          limitBRL: summary.limitCents / 100,
+          spentBRL: summary.spentCents / 100,
+          remainingBRL: summary.remainingCents / 100,
+          percentageUsed: Math.round(summary.percentageUsed * 100) / 100,
+          isBlocked: summary.isBlocked,
+        },
+      });
 
     } catch (error) {
       next(error);
