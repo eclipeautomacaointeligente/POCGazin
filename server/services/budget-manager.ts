@@ -1,5 +1,6 @@
 import { DatabaseStorage } from '../storage';
 import { Logger } from '../middleware/logger';
+import { PricingEngine } from './pricing';
 
 /**
  * BudgetManager - Handles budget tracking and enforcement
@@ -8,56 +9,50 @@ import { Logger } from '../middleware/logger';
  * - Calculate monthly spending per department
  * - Check if department is within budget
  * - Auto-block departments that exceed budget
- * - Calculate message costs based on Meta pricing
+ * - Calculate message costs based on Meta pricing (delivery-based)
+ * 
+ * IMPORTANT: Budget is now based on DELIVERED messages only.
+ * Queued or sent messages do NOT count toward budget until delivered.
  */
-
-// Meta WhatsApp Business API Pricing (Brazil - November 2025)
-// Source: https://developers.facebook.com/docs/whatsapp/pricing
-const MESSAGE_COSTS_CENTS = {
-  // Marketing conversations (user-initiated within 24h window)
-  marketing: 65, // R$ 0.65 per message
-  
-  // Utility conversations (transactional, OTPs, etc)
-  utility: 40, // R$ 0.40 per message
-  
-  // Authentication conversations (OTP codes)
-  authentication: 35, // R$ 0.35 per message
-  
-  // Service conversations (customer service)
-  service: 30, // R$ 0.30 per message
-  
-  // Default (assume marketing for safety)
-  default: 65,
-};
 
 export class BudgetManager {
   private storage: DatabaseStorage;
+  private pricingEngine: PricingEngine;
 
   constructor(storage: DatabaseStorage) {
     this.storage = storage;
+    this.pricingEngine = new PricingEngine(storage);
   }
 
   /**
-   * Calculate cost of a message based on type
-   * For now, uses a simple flat rate - can be enhanced with conversation categorization
+   * Estimate the cost of a message at send-time (for budget checking)
+   * 
+   * This is an ESTIMATE only. The actual cost is finalized at delivery time.
+   * 
+   * @param templateCategory - MARKETING, UTILITY, AUTHENTICATION, or null (service)
+   * @param departmentId - Department ID
+   * @param contactPhone - Contact phone number
+   * @returns Estimated cost in BRL cents
    */
-  calculateMessageCost(messageType: string): number {
-    // Map message types to conversation categories
-    // This is simplified - in production, you'd track conversation windows
-    switch (messageType) {
-      case 'template':
-        return MESSAGE_COSTS_CENTS.utility; // Templates are usually transactional
-      case 'text':
-        return MESSAGE_COSTS_CENTS.service; // Regular messages are service
-      default:
-        return MESSAGE_COSTS_CENTS.default; // Safe default
-    }
+  async estimateMessageCost(
+    templateCategory: string | null,
+    departmentId: string,
+    contactPhone: string
+  ): Promise<number> {
+    return await this.pricingEngine.estimateMessageCost(
+      templateCategory,
+      departmentId,
+      contactPhone
+    );
   }
 
   /**
    * Get monthly spending for a department
-   * Calculates total cost of ALL messages (including queued) in current month
+   * Calculates total cost of DELIVERED outbound messages in current month
    * Uses DB-level aggregation for efficiency and accuracy
+   * 
+   * IMPORTANT: Only counts status='entregue' and direction='OUT' messages
+   * Per Meta's billing model, only delivered messages are charged
    */
   async getMonthlySpending(departmentId: string): Promise<number> {
     const startOfMonth = new Date();
@@ -70,8 +65,7 @@ export class BudgetManager {
     endOfMonth.setHours(23, 59, 59, 999);
 
     // Use DB aggregation to get monthly spending
-    // Include ALL messages (queued, sent, delivered, read) except failed ones
-    // Failed messages don't count towards budget as they weren't successfully processed
+    // Only DELIVERED outbound messages count toward budget
     const totalCostCents = await this.storage.getMonthlySpendingByDepartment(
       departmentId,
       startOfMonth,

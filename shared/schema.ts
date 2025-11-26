@@ -66,7 +66,9 @@ export const centralMessages = pgTable("central_messages", {
   content: text("content"), // message text content
   messageType: text("message_type").notNull().default("text"), // text, template, image, etc
   templateName: text("template_name"), // if type is template
+  templateCategory: text("template_category"), // MARKETING, UTILITY, AUTHENTICATION (snapshot at send-time)
   templateVariables: jsonb("template_variables"), // array of variables
+  isFreeMessage: integer("is_free_message").default(0), // 1 if message was sent in 24h CSW (free), 0 otherwise
   metaMessageId: text("meta_message_id"), // wamid from Meta
   metadata: jsonb("metadata"), // custom data from client system (e.g., boleto_id)
   errorMessage: text("error_message"), // if status is failed

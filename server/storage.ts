@@ -65,7 +65,9 @@ export interface IStorage {
     content?: string | null;
     messageType?: string;
     templateName?: string | null;
+    templateCategory?: string | null;
     templateVariables?: any;
+    isFreeMessage?: number;
     metaMessageId?: string | null;
     metadata?: any;
     errorMessage?: string | null;
@@ -80,7 +82,17 @@ export interface IStorage {
   getMessagesByDepartment(departmentId: string, limit?: number): Promise<CentralMessage[]>;
   getMessagesByContact(contactPhone: string): Promise<CentralMessage[]>;
   getMessageByMetaId(metaMessageId: string): Promise<CentralMessage | undefined>;
+  getLastInboundTimestamp(departmentId: string, contactPhone: string): Promise<Date | null>;
   getMonthlySpendingByDepartment(departmentId: string, startDate: Date, endDate: Date): Promise<number>;
+  setMessagePricing(
+    id: string,
+    pricing: {
+      costCents: number;
+      isFreeMessage: number;
+      templateCategory?: string | null;
+      exchangeRateBRL?: string | null;
+    }
+  ): Promise<CentralMessage | undefined>;
   updateMessageStatus(
     id: string, 
     status: CentralMessage['status'],
@@ -353,7 +365,8 @@ export class DatabaseStorage implements IStorage {
     endDate: Date
   ): Promise<number> {
     // Use DB aggregation for efficient monthly spending calculation
-    // Include ALL messages except failed ones (queued messages reserve budget immediately)
+    // ONLY count DELIVERED messages (status='entregue') per Meta's billing model
+    // Queued, sent, or failed messages are NOT charged
     const result = await db
       .select({ total: sql<number>`COALESCE(SUM(${centralMessages.costCents}), 0)` })
       .from(centralMessages)
@@ -362,7 +375,8 @@ export class DatabaseStorage implements IStorage {
           eq(centralMessages.departmentId, departmentId),
           sql`${centralMessages.createdAt} >= ${startDate.toISOString()}`,
           sql`${centralMessages.createdAt} <= ${endDate.toISOString()}`,
-          sql`${centralMessages.status} != 'falhou'` // Don't count failed messages
+          eq(centralMessages.status, 'entregue'), // Only count delivered messages
+          eq(centralMessages.direction, 'OUT') // Only outbound messages are charged
         )
       );
 
@@ -406,6 +420,45 @@ export class DatabaseStorage implements IStorage {
     const [updated] = await db
       .update(centralMessages)
       .set(updateData)
+      .where(eq(centralMessages.id, id))
+      .returning();
+    
+    return updated || undefined;
+  }
+
+  async getLastInboundTimestamp(
+    departmentId: string,
+    contactPhone: string
+  ): Promise<Date | null> {
+    // Get the most recent inbound message from this contact
+    const [lastMessage] = await db
+      .select({ createdAt: centralMessages.createdAt })
+      .from(centralMessages)
+      .where(
+        and(
+          eq(centralMessages.departmentId, departmentId),
+          eq(centralMessages.contactPhone, contactPhone),
+          eq(centralMessages.direction, 'IN')
+        )
+      )
+      .orderBy(desc(centralMessages.createdAt))
+      .limit(1);
+
+    return lastMessage ? lastMessage.createdAt : null;
+  }
+
+  async setMessagePricing(
+    id: string,
+    pricing: {
+      costCents: number;
+      isFreeMessage: number;
+      templateCategory?: string | null;
+      exchangeRateBRL?: string | null;
+    }
+  ): Promise<CentralMessage | undefined> {
+    const [updated] = await db
+      .update(centralMessages)
+      .set(pricing)
       .where(eq(centralMessages.id, id))
       .returning();
     
