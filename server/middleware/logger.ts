@@ -30,6 +30,56 @@ export class Logger {
 }
 
 /**
+ * Redact sensitive data from objects before logging
+ * Masks appSecret, webhookVerifyToken, apiKey, accessToken
+ */
+function redactSecrets(obj: any): any {
+  if (!obj || typeof obj !== 'object') {
+    return obj;
+  }
+
+  if (Array.isArray(obj)) {
+    return obj.map(item => redactSecrets(item));
+  }
+
+  const redacted: any = {};
+  const sensitiveKeys = [
+    'appSecret',
+    'webhookVerifyToken',
+    'apiKey',
+    'accessToken',
+    'token',
+    'password',
+    'secret',
+  ];
+
+  for (const [key, value] of Object.entries(obj)) {
+    const lowerKey = key.toLowerCase();
+    
+    // Check if key is sensitive
+    const isSensitive = sensitiveKeys.some(sensitiveKey => 
+      lowerKey.includes(sensitiveKey.toLowerCase())
+    );
+
+    if (isSensitive && typeof value === 'string' && value.length > 0) {
+      // Mask sensitive string: show first 4 and last 4 chars
+      if (value.length > 8) {
+        redacted[key] = `${value.substring(0, 4)}***${value.substring(value.length - 4)}`;
+      } else {
+        redacted[key] = '***';
+      }
+    } else if (typeof value === 'object' && value !== null) {
+      // Recursively redact nested objects
+      redacted[key] = redactSecrets(value);
+    } else {
+      redacted[key] = value;
+    }
+  }
+
+  return redacted;
+}
+
+/**
  * Request logging middleware
  * Logs all incoming requests with department info if authenticated
  */
@@ -100,14 +150,14 @@ export function auditLogger(req: Request, res: Response, next: NextFunction) {
         parsedResponse = { raw: responseBody };
       }
 
-      // Create audit log
+      // Create audit log with redacted secrets
       await storage.createApiLog({
         departmentId,
         endpoint: req.path,
         method: req.method,
-        requestPayload: req.body || null,
+        requestPayload: redactSecrets(req.body) || null,
         responseStatus: res.statusCode,
-        responseBody: parsedResponse || null,
+        responseBody: redactSecrets(parsedResponse) || null,
         ipAddress: req.ip || req.socket.remoteAddress || null,
         userAgent: req.get('user-agent') || null,
         errorMessage: res.statusCode >= 400 ? parsedResponse?.error : null,

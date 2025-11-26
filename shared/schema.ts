@@ -143,6 +143,24 @@ export const webhooksConfig = pgTable("webhooks_config", {
   deptIdx: index("webhook_dept_idx").on(table.departmentId),
 }));
 
+// MetaGlobalCredentials Table - Global Meta WhatsApp API credentials (single row)
+// Sensitive fields (appSecret, webhookVerifyToken) are encrypted with AES-256-GCM
+export const metaGlobalCredentials = pgTable("meta_global_credentials", {
+  id: varchar("id").primaryKey().default(sql`'global'`), // Single row with fixed ID
+  wabaId: text("waba_id").notNull(), // WhatsApp Business Account ID
+  appId: text("app_id").notNull(), // Meta App ID
+  appSecretCipher: text("app_secret_cipher").notNull(), // Base64 of AES-256-GCM ciphertext
+  appSecretIv: text("app_secret_iv").notNull(), // Base64 of initialization vector
+  webhookCallbackUrl: text("webhook_callback_url").notNull(), // Public webhook URL
+  webhookVerifyTokenCipher: text("webhook_verify_token_cipher").notNull(), // Encrypted verify token
+  webhookVerifyTokenIv: text("webhook_verify_token_iv").notNull(), // IV for verify token
+  apiVersion: text("api_version").notNull().default("v21.0"), // Meta API version
+  keyVersion: integer("key_version").notNull().default(1), // Encryption key version for rotation
+  lastRotatedAt: timestamp("last_rotated_at"), // Last time secrets were rotated
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 // Relations
 export const departmentsRelations = relations(departments, ({ many }) => ({
   channels: many(channels),
@@ -271,6 +289,26 @@ export const insertMessageTemplateSchema = createInsertSchema(messageTemplates).
   isActive: z.number().int().min(0).max(1).optional(),
 });
 
+export const insertMetaCredentialsSchema = createInsertSchema(metaGlobalCredentials).omit({
+  id: true,
+  appSecretCipher: true, // encrypted server-side
+  appSecretIv: true,
+  webhookVerifyTokenCipher: true, // encrypted server-side
+  webhookVerifyTokenIv: true,
+  keyVersion: true,
+  lastRotatedAt: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  wabaId: z.string().min(1, "WABA ID obrigatório"),
+  appId: z.string().min(1, "App ID obrigatório"),
+  // Secrets are optional on update - only re-encrypt if provided (prevents corruption)
+  appSecret: z.string().min(10, "App Secret obrigatório (mínimo 10 caracteres)").optional(),
+  webhookCallbackUrl: z.string().url("URL de webhook inválida"),
+  webhookVerifyToken: z.string().min(8, "Token de verificação obrigatório (mínimo 8 caracteres)").optional(),
+  apiVersion: z.string().regex(/^v\d+\.\d+$/, "Versão da API inválida (formato: vX.Y)").default("v21.0"),
+});
+
 // TypeScript Types
 export type Department = typeof departments.$inferSelect;
 export type InsertDepartment = z.infer<typeof insertDepartmentSchema>;
@@ -288,6 +326,24 @@ export type InsertWebhookConfig = z.infer<typeof insertWebhookConfigSchema>;
 
 export type MessageTemplate = typeof messageTemplates.$inferSelect;
 export type InsertMessageTemplate = z.infer<typeof insertMessageTemplateSchema>;
+
+export type MetaGlobalCredentials = typeof metaGlobalCredentials.$inferSelect;
+export type InsertMetaCredentials = z.infer<typeof insertMetaCredentialsSchema>;
+
+// Masked version of credentials for API responses (never returns plaintext secrets)
+export interface MaskedMetaCredentials {
+  id: string;
+  wabaId: string;
+  appId: string;
+  appSecretMasked: string; // e.g., "***abc123"
+  webhookCallbackUrl: string;
+  webhookVerifyTokenMasked: string; // e.g., "***xyz789"
+  apiVersion: string;
+  keyVersion: number;
+  lastRotatedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 // API Response Types
 export interface SendMessageRequest {

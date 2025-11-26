@@ -13,6 +13,7 @@ import TemplatesPage from "@/pages/templates";
 import AnalyticsPage from "@/pages/analytics";
 import AdminDepartments from "@/pages/admin-departments";
 import AdminChannels from "@/pages/admin-channels";
+import AdminSettings from "@/pages/admin-settings";
 import NotFound from "@/pages/not-found";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -76,12 +77,7 @@ function AuthenticatedApp() {
               <Route path="/analytics" component={AnalyticsPage} />
               <Route path="/admin/departments" component={AdminDepartments} />
               <Route path="/admin/channels" component={AdminChannels} />
-              <Route path="/settings">
-                <div className="p-6 text-center text-muted-foreground">
-                  <h2 className="text-xl font-semibold mb-2">Configurações</h2>
-                  <p>Em breve: Configurações do departamento</p>
-                </div>
-              </Route>
+              <Route path="/settings" component={AdminSettings} />
               <Route component={NotFound} />
             </Switch>
           </main>

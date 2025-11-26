@@ -14,6 +14,7 @@ import {
   insertMessageSchema,
   insertWebhookConfigSchema,
   insertMessageTemplateSchema,
+  insertMetaCredentialsSchema,
   type SendMessageRequest,
   type SendMessageResponse,
 } from "@shared/schema";
@@ -296,6 +297,84 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         success: true,
         message: 'Channel deleted successfully',
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ========== ADMIN META GLOBAL CREDENTIALS ENDPOINTS ==========
+
+  /**
+   * GET /api/v1/admin/meta-credentials
+   * Get Meta global credentials (masked secrets)
+   */
+  app.get('/api/v1/admin/meta-credentials', authenticateAdmin, async (req, res, next) => {
+    try {
+      const credentials = await storage.getMetaCredentials();
+      
+      res.json({
+        success: true,
+        data: credentials,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PUT /api/v1/admin/meta-credentials
+   * Create or update Meta global credentials
+   * Encrypts sensitive fields before storage
+   */
+  app.put('/api/v1/admin/meta-credentials', authenticateAdmin, async (req, res, next) => {
+    try {
+      const validation = insertMetaCredentialsSchema.safeParse(req.body);
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Validation failed',
+          details: validation.error.errors,
+        });
+      }
+
+      const credentials = await storage.upsertMetaCredentials(validation.data);
+      
+      Logger.info('[Admin] Meta global credentials updated (secrets encrypted)');
+
+      res.json({
+        success: true,
+        data: credentials,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * DELETE /api/v1/admin/meta-credentials
+   * Delete Meta global credentials (admin only)
+   */
+  app.delete('/api/v1/admin/meta-credentials', authenticateAdmin, async (req, res, next) => {
+    try {
+      const deleted = await storage.deleteMetaCredentials();
+      
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          error: 'Meta credentials not found',
+        });
+      }
+
+      Logger.info('[Admin] Meta global credentials deleted');
+
+      res.json({
+        success: true,
+        message: 'Meta credentials deleted successfully',
       });
 
     } catch (error) {

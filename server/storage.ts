@@ -16,12 +16,17 @@ import {
   type MessageTemplate,
   type InsertMessageTemplate,
   type DepartmentWithApiKey,
+  type MetaGlobalCredentials,
+  type InsertMetaCredentials,
+  type MaskedMetaCredentials,
+  metaGlobalCredentials,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, sql, isNull, isNotNull } from "drizzle-orm";
 import bcrypt from "bcrypt";
 import { nanoid } from "nanoid";
 import crypto from "crypto";
+import { encrypt, decrypt, maskSecret } from "./utils/crypto";
 
 const SALT_ROUNDS = 12; // bcrypt salt rounds for API key hashing
 
@@ -119,6 +124,12 @@ export interface IStorage {
   getTemplatesByDepartment(departmentId: string): Promise<MessageTemplate[]>;
   updateTemplate(id: string, updates: Partial<InsertMessageTemplate>): Promise<MessageTemplate | undefined>;
   deleteTemplate(id: string): Promise<boolean>;
+
+  // Meta Global Credentials operations
+  getMetaCredentials(): Promise<MaskedMetaCredentials | null>;
+  getMetaCredentialsDecrypted(): Promise<{ appSecret: string; webhookVerifyToken: string } | null>;
+  upsertMetaCredentials(credentials: InsertMetaCredentials): Promise<MaskedMetaCredentials>;
+  deleteMetaCredentials(): Promise<boolean>;
 }
 
 /**
@@ -578,6 +589,188 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .delete(messageTemplates)
       .where(eq(messageTemplates.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
+  // ========== META GLOBAL CREDENTIALS OPERATIONS ==========
+
+  /**
+   * Get Meta credentials with masked secrets
+   * Returns null if credentials don't exist
+   */
+  async getMetaCredentials(): Promise<MaskedMetaCredentials | null> {
+    const [creds] = await db
+      .select()
+      .from(metaGlobalCredentials)
+      .where(eq(metaGlobalCredentials.id, 'global'))
+      .limit(1);
+
+    if (!creds) {
+      return null;
+    }
+
+    // Decrypt secrets to mask them (show last 4 chars)
+    let appSecretMasked = '***';
+    let webhookVerifyTokenMasked = '***';
+
+    try {
+      const appSecret = decrypt(creds.appSecretCipher, creds.appSecretIv);
+      appSecretMasked = maskSecret(appSecret, 4);
+
+      const webhookVerifyToken = decrypt(creds.webhookVerifyTokenCipher, creds.webhookVerifyTokenIv);
+      webhookVerifyTokenMasked = maskSecret(webhookVerifyToken, 4);
+    } catch (error) {
+      console.error('[Storage] Failed to decrypt credentials for masking:', error);
+    }
+
+    return {
+      id: creds.id,
+      wabaId: creds.wabaId,
+      appId: creds.appId,
+      appSecretMasked,
+      webhookCallbackUrl: creds.webhookCallbackUrl,
+      webhookVerifyTokenMasked,
+      apiVersion: creds.apiVersion,
+      keyVersion: creds.keyVersion,
+      lastRotatedAt: creds.lastRotatedAt,
+      createdAt: creds.createdAt,
+      updatedAt: creds.updatedAt,
+    };
+  }
+
+  /**
+   * Get decrypted secrets (appSecret, webhookVerifyToken)
+   * Used internally for Meta API calls and webhook verification
+   * NEVER expose this via API
+   */
+  async getMetaCredentialsDecrypted(): Promise<{ appSecret: string; webhookVerifyToken: string } | null> {
+    const [creds] = await db
+      .select()
+      .from(metaGlobalCredentials)
+      .where(eq(metaGlobalCredentials.id, 'global'))
+      .limit(1);
+
+    if (!creds) {
+      return null;
+    }
+
+    try {
+      const appSecret = decrypt(creds.appSecretCipher, creds.appSecretIv);
+      const webhookVerifyToken = decrypt(creds.webhookVerifyTokenCipher, creds.webhookVerifyTokenIv);
+
+      return { appSecret, webhookVerifyToken };
+    } catch (error) {
+      console.error('[Storage] Failed to decrypt credentials:', error);
+      throw new Error('Failed to decrypt Meta credentials');
+    }
+  }
+
+  /**
+   * Create or update Meta credentials
+   * Encrypts sensitive fields (appSecret, webhookVerifyToken) before storing
+   * On update: only re-encrypts secrets if provided (prevents corruption)
+   */
+  async upsertMetaCredentials(credentials: InsertMetaCredentials): Promise<MaskedMetaCredentials> {
+    // Check if credentials already exist
+    const [existing] = await db
+      .select()
+      .from(metaGlobalCredentials)
+      .where(eq(metaGlobalCredentials.id, 'global'))
+      .limit(1);
+
+    let result;
+
+    if (existing) {
+      // UPDATE MODE: Only re-encrypt secrets if provided
+      const updateData: any = {
+        wabaId: credentials.wabaId,
+        appId: credentials.appId,
+        webhookCallbackUrl: credentials.webhookCallbackUrl,
+        apiVersion: credentials.apiVersion,
+        updatedAt: new Date(),
+      };
+
+      // Only update appSecret if provided
+      if (credentials.appSecret) {
+        const appSecretEncrypted = encrypt(credentials.appSecret);
+        updateData.appSecretCipher = appSecretEncrypted.ciphertext;
+        updateData.appSecretIv = appSecretEncrypted.iv;
+      }
+
+      // Only update webhookVerifyToken if provided
+      if (credentials.webhookVerifyToken) {
+        const webhookVerifyTokenEncrypted = encrypt(credentials.webhookVerifyToken);
+        updateData.webhookVerifyTokenCipher = webhookVerifyTokenEncrypted.ciphertext;
+        updateData.webhookVerifyTokenIv = webhookVerifyTokenEncrypted.iv;
+      }
+
+      [result] = await db
+        .update(metaGlobalCredentials)
+        .set(updateData)
+        .where(eq(metaGlobalCredentials.id, 'global'))
+        .returning();
+    } else {
+      // INSERT MODE: Require both secrets on first creation
+      if (!credentials.appSecret || !credentials.webhookVerifyToken) {
+        throw new Error('appSecret and webhookVerifyToken are required for initial setup');
+      }
+
+      const appSecretEncrypted = encrypt(credentials.appSecret);
+      const webhookVerifyTokenEncrypted = encrypt(credentials.webhookVerifyToken);
+
+      [result] = await db
+        .insert(metaGlobalCredentials)
+        .values({
+          id: 'global',
+          wabaId: credentials.wabaId,
+          appId: credentials.appId,
+          appSecretCipher: appSecretEncrypted.ciphertext,
+          appSecretIv: appSecretEncrypted.iv,
+          webhookCallbackUrl: credentials.webhookCallbackUrl,
+          webhookVerifyTokenCipher: webhookVerifyTokenEncrypted.ciphertext,
+          webhookVerifyTokenIv: webhookVerifyTokenEncrypted.iv,
+          apiVersion: credentials.apiVersion,
+        })
+        .returning();
+    }
+
+    // Decrypt for masking (showing last 4 chars)
+    let appSecretMasked = '***';
+    let webhookVerifyTokenMasked = '***';
+
+    try {
+      const appSecret = decrypt(result.appSecretCipher, result.appSecretIv);
+      appSecretMasked = maskSecret(appSecret, 4);
+
+      const webhookVerifyToken = decrypt(result.webhookVerifyTokenCipher, result.webhookVerifyTokenIv);
+      webhookVerifyTokenMasked = maskSecret(webhookVerifyToken, 4);
+    } catch (error) {
+      console.error('[Storage] Failed to decrypt for masking:', error);
+    }
+
+    // Return masked version
+    return {
+      id: result.id,
+      wabaId: result.wabaId,
+      appId: result.appId,
+      appSecretMasked,
+      webhookCallbackUrl: result.webhookCallbackUrl,
+      webhookVerifyTokenMasked,
+      apiVersion: result.apiVersion,
+      keyVersion: result.keyVersion,
+      lastRotatedAt: result.lastRotatedAt,
+      createdAt: result.createdAt,
+      updatedAt: result.updatedAt,
+    };
+  }
+
+  /**
+   * Delete Meta credentials (admin only)
+   */
+  async deleteMetaCredentials(): Promise<boolean> {
+    const result = await db
+      .delete(metaGlobalCredentials)
+      .where(eq(metaGlobalCredentials.id, 'global'));
     return result.rowCount !== null && result.rowCount > 0;
   }
 }
