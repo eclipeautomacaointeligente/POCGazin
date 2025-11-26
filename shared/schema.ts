@@ -215,9 +215,12 @@ export const insertMessageSchema = createInsertSchema(centralMessages).omit({
   id: true,
   channelId: true,
   departmentId: true,
+  contactPhone: true, // set from 'to' field server-side
+  direction: true, // always 'OUT' for send endpoint
   status: true,
   metaMessageId: true,
   errorMessage: true,
+  costCents: true,
   sentAt: true,
   deliveredAt: true,
   readAt: true,
