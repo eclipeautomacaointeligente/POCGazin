@@ -591,6 +591,100 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   /**
+   * POST /api/v1/templates/sync
+   * Sync templates from Meta WhatsApp Business API
+   * Requires channelId to get WABA ID and access token
+   */
+  app.post('/api/v1/templates/sync', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const { channelId } = req.body;
+
+      if (!channelId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Channel ID is required',
+        });
+      }
+
+      // Get channel with Meta credentials
+      const channel = await storage.getChannel(channelId);
+      
+      if (!channel) {
+        return res.status(404).json({
+          success: false,
+          error: 'Channel not found',
+        });
+      }
+
+      // Verify ownership
+      if (channel.departmentId !== req.departmentId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Access denied',
+        });
+      }
+
+      if (!channel.metaWabaId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Channel does not have WABA ID configured. Please update the channel with your WhatsApp Business Account ID.',
+        });
+      }
+
+      // Fetch templates from Meta
+      const metaTemplates = await metaWrapper.fetchTemplates(channel.metaWabaId, channel.metaToken);
+
+      // Get existing templates to avoid duplicates
+      const existingTemplates = await storage.getTemplatesByDepartment(req.departmentId!);
+      const existingCodes = new Set(existingTemplates.map(t => t.templateCode));
+
+      // Create new templates
+      const created: any[] = [];
+      const skipped: string[] = [];
+
+      for (const mt of metaTemplates) {
+        if (existingCodes.has(mt.name)) {
+          skipped.push(mt.name);
+          continue;
+        }
+
+        const template = await storage.createTemplate({
+          departmentId: req.departmentId!,
+          name: mt.name,
+          templateCode: mt.name,
+          category: mt.category as 'UTILITY' | 'MARKETING' | 'AUTHENTICATION',
+          language: mt.language,
+          content: mt.content,
+          variableCount: mt.variableCount,
+        });
+
+        created.push(template);
+      }
+
+      Logger.info(`Templates synced from Meta: ${created.length} created, ${skipped.length} skipped`, req.departmentId);
+
+      res.json({
+        success: true,
+        data: {
+          fetched: metaTemplates.length,
+          created: created.length,
+          skipped: skipped.length,
+          skippedNames: skipped,
+          templates: created,
+        },
+        message: `Synced ${created.length} new templates from Meta. ${skipped.length} already existed.`,
+      });
+
+    } catch (error: any) {
+      console.error('[Templates] Sync error:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to sync templates from Meta',
+      });
+    }
+  });
+
+  /**
    * GET /api/v1/templates/:id
    * Get specific template details
    */
