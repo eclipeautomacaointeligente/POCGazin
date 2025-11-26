@@ -243,8 +243,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
    */
   app.patch('/api/v1/admin/channels/:id', authenticateAdmin, async (req, res, next) => {
     try {
-      const updates = insertChannelSchema.partial().parse(req.body);
-      const updated = await storage.updateChannel(req.params.id, updates);
+      const validation = insertChannelSchema.partial().safeParse(req.body);
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Validation failed',
+          details: validation.error.errors,
+        });
+      }
+
+      const updated = await storage.updateChannel(req.params.id, validation.data);
       
       if (!updated) {
         return res.status(404).json({

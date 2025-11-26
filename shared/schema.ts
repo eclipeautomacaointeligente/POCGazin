@@ -208,7 +208,9 @@ export const insertChannelSchema = createInsertSchema(channels).omit({
   updatedAt: true,
 }).extend({
   departmentId: z.string().uuid("Department ID inválido"),
-  phoneNumber: z.string().regex(/^\d{10,15}$/, "Número de telefone inválido"),
+  phoneNumber: z.string()
+    .transform(val => val.replace(/\D/g, '')) // Remove all non-digits (parênteses, espaços, hífens)
+    .pipe(z.string().regex(/^\d{10,15}$/, "Número de telefone inválido (deve ter 10-15 dígitos)")),
   metaPhoneId: z.string().min(1, "Meta Phone ID obrigatório"),
   metaToken: z.string().min(10, "Meta Token obrigatório"),
   isActive: z.number().int().min(0).max(1).optional(),
