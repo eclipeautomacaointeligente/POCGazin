@@ -24,11 +24,11 @@ type Message = typeof centralMessages.$inferSelect;
 type Channel = typeof channels.$inferSelect;
 
 const STATUS_COLORS: Record<string, string> = {
-  queued: "#94a3b8",
-  sent: "#3b82f6",
-  delivered: "#10b981",
-  read: "#8b5cf6",
-  failed: "#ef4444",
+  pendente: "#94a3b8",
+  enviada: "#3b82f6",
+  entregue: "#10b981",
+  lida: "#8b5cf6",
+  falhou: "#ef4444",
 };
 
 const ITEMS_PER_PAGE = 50;
@@ -78,8 +78,8 @@ export default function Analytics() {
   // Calculate KPIs (memoized)
   const kpis = useMemo(() => {
     const totalMessages = filteredMessages.length;
-    const sentMessages = filteredMessages.filter((m) => ["sent", "delivered", "read"].includes(m.status)).length;
-    const failedMessages = filteredMessages.filter((m) => m.status === "failed").length;
+    const sentMessages = filteredMessages.filter((m) => ["enviada", "entregue", "lida"].includes(m.status)).length;
+    const failedMessages = filteredMessages.filter((m) => m.status === "falhou").length;
     const successRate = totalMessages > 0 ? ((sentMessages / totalMessages) * 100).toFixed(1) : "0";
     const totalCost = filteredMessages.reduce((sum, m) => sum + (m.costCents || 0), 0) / 100;
 
@@ -109,10 +109,10 @@ export default function Analytics() {
       );
       if (dayIndex !== -1) {
         dailyStats[dayIndex].total++;
-        if (["sent", "delivered", "read"].includes(msg.status)) {
+        if (["enviada", "entregue", "lida"].includes(msg.status)) {
           dailyStats[dayIndex].sent++;
         }
-        if (msg.status === "failed") {
+        if (msg.status === "falhou") {
           dailyStats[dayIndex].failed++;
         }
       }
@@ -124,11 +124,11 @@ export default function Analytics() {
   // Prepare status distribution (memoized)
   const statusData = useMemo(() => {
     return [
-      { name: "Enviadas", value: filteredMessages.filter((m) => m.status === "sent").length, color: STATUS_COLORS.sent },
-      { name: "Entregues", value: filteredMessages.filter((m) => m.status === "delivered").length, color: STATUS_COLORS.delivered },
-      { name: "Lidas", value: filteredMessages.filter((m) => m.status === "read").length, color: STATUS_COLORS.read },
-      { name: "Falhadas", value: filteredMessages.filter((m) => m.status === "failed").length, color: STATUS_COLORS.failed },
-      { name: "Pendentes", value: filteredMessages.filter((m) => m.status === "queued").length, color: STATUS_COLORS.queued },
+      { name: "Enviadas", value: filteredMessages.filter((m) => m.status === "enviada").length, color: STATUS_COLORS.enviada },
+      { name: "Entregues", value: filteredMessages.filter((m) => m.status === "entregue").length, color: STATUS_COLORS.entregue },
+      { name: "Lidas", value: filteredMessages.filter((m) => m.status === "lida").length, color: STATUS_COLORS.lida },
+      { name: "Falhadas", value: filteredMessages.filter((m) => m.status === "falhou").length, color: STATUS_COLORS.falhou },
+      { name: "Pendentes", value: filteredMessages.filter((m) => m.status === "pendente").length, color: STATUS_COLORS.pendente },
     ].filter((item) => item.value > 0);
   }, [filteredMessages]);
 
@@ -215,11 +215,11 @@ export default function Analytics() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Todos</SelectItem>
-                      <SelectItem value="sent">Enviadas</SelectItem>
-                      <SelectItem value="delivered">Entregues</SelectItem>
-                      <SelectItem value="read">Lidas</SelectItem>
-                      <SelectItem value="failed">Falhadas</SelectItem>
-                      <SelectItem value="queued">Pendentes</SelectItem>
+                      <SelectItem value="enviada">Enviadas</SelectItem>
+                      <SelectItem value="entregue">Entregues</SelectItem>
+                      <SelectItem value="lida">Lidas</SelectItem>
+                      <SelectItem value="falhou">Falhadas</SelectItem>
+                      <SelectItem value="pendente">Pendentes</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -327,9 +327,9 @@ export default function Analytics() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold" data-testid="text-total-cost">
-                  ${kpis.totalCost.toFixed(2)}
+                  R$ {kpis.totalCost.toFixed(2)}
                 </div>
-                <p className="text-xs text-muted-foreground">USD acumulado</p>
+                <p className="text-xs text-muted-foreground">BRL acumulado</p>
               </CardContent>
             </Card>
           </div>
@@ -478,9 +478,9 @@ export default function Analytics() {
                           </TableCell>
                           <TableCell>
                             <Badge
-                              variant={msg.status === "failed" ? "destructive" : "secondary"}
+                              variant={msg.status === "falhou" ? "destructive" : "secondary"}
                               style={
-                                msg.status !== "failed"
+                                msg.status !== "falhou"
                                   ? {
                                       backgroundColor: STATUS_COLORS[msg.status] + "20",
                                       color: STATUS_COLORS[msg.status],
@@ -493,7 +493,7 @@ export default function Analytics() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-sm">
-                            {msg.costCents ? `$${(msg.costCents / 100).toFixed(4)}` : "-"}
+                            {msg.costCents ? `R$ ${(msg.costCents / 100).toFixed(4)}` : "-"}
                           </TableCell>
                         </TableRow>
                       ))
