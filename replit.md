@@ -4,6 +4,9 @@
 WhatsApp Business API Gateway with multi-tenant architecture. Each department gets isolated API keys, phone numbers (channels), and message management.
 
 ## Recent Changes (November 26, 2025)
+- ✅ **Frontend Messaging Dashboard**: Complete React frontend with login, messaging, and template management
+- ✅ **Message Templates**: Database table for reusable templates with variable substitution
+- ✅ **Channel Selection**: Frontend allows selecting specific phone numbers for sending messages
 - ✅ **Security Enhancement**: ADMIN_API_KEY now mandatory with fail-fast validation on startup (minimum 32 characters)
 - ✅ **Performance Optimization**: Added SHA-256 fingerprint column to departments table for O(1) API key lookup
 - ✅ **Index Optimization**: Created index on apiKeyFingerprint column to prevent full table scans
@@ -235,12 +238,43 @@ curl -X POST http://localhost:5000/api/v1/send \
 4. Configure Redis for optimal queue performance (optional)
 5. Start server with `npm start`
 
+## Frontend Architecture
+
+### Components
+```
+client/src/
+├── App.tsx                   # Main app with routing and AuthProvider
+├── lib/
+│   ├── auth-context.tsx      # Authentication context with localStorage
+│   └── queryClient.ts        # TanStack Query with auto-auth headers
+├── components/
+│   └── app-sidebar.tsx       # Navigation sidebar with channel selector
+└── pages/
+    ├── login.tsx             # API key login page
+    ├── messaging.tsx         # Message composer with template selection
+    └── templates.tsx         # Template CRUD management
+```
+
+### Authentication Flow
+1. User enters department API key on login page
+2. Key stored in localStorage as `nexus_api_key`
+3. TanStack Query's default queryFn auto-injects `X-Nexus-Token` header
+4. 401 responses trigger logout and redirect to login
+
+### Features
+- **Channel Selection**: Select phone number from sidebar to send messages
+- **Text Messages**: Direct text composition with recipient input
+- **Template Messages**: Select pre-configured templates, fill variables, preview
+- **Message History**: View sent/received messages with status badges
+- **Template Management**: Create, edit, delete message templates
+
 ## Future Enhancements
 
-- [ ] Frontend admin dashboard
+- [x] Frontend messaging dashboard (COMPLETED)
+- [x] Message templates management (COMPLETED)
+- [ ] Frontend admin dashboard for department management
 - [ ] Executive analytics dashboard
 - [ ] Rate limiting per department
-- [ ] Message templates management
 - [ ] Multi-language support
 - [ ] WebSocket for real-time updates
 - [ ] Budget alert notifications (email/webhook)
