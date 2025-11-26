@@ -6,6 +6,7 @@ import { requestLogger, auditLogger, errorHandler, notFoundHandler, Logger } fro
 import { queueManager } from "./services/queue-manager";
 import { metaWrapper } from "./services/meta-wrapper";
 import { BudgetManager } from "./services/budget-manager";
+import { PricingEngine } from "./services/pricing";
 import { getUSDtoBRL } from "./services/exchange-rate";
 import { 
   insertDepartmentSchema, 
@@ -38,8 +39,9 @@ function mapMetaStatusToPTBR(metaStatus: string): 'pendente' | 'enviada' | 'entr
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
-  // Initialize budget manager
+  // Initialize budget manager and pricing engine
   const budgetManager = new BudgetManager(storage);
+  const pricingEngine = new PricingEngine(storage);
   
   // Apply global middleware
   app.use(requestLogger);
@@ -452,8 +454,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const department = req.department!;
       const requestedChannelId = req.body.channelId as string | undefined;
 
-      // If sending a template, fetch template details to get language
+      // If sending a template, fetch template details to get language and category
       let templateLanguage = 'pt_BR'; // default
+      let templateCategory: string | null = null; // MARKETING, UTILITY, AUTHENTICATION
+      
       if (messageData.type === 'template' && messageData.templateName) {
         const templates = await storage.getTemplatesByDepartment(departmentId);
         const template = templates.find(t => t.templateCode === messageData.templateName);
@@ -485,6 +489,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         
         templateLanguage = template.language;
+        templateCategory = template.category; // Capture category for pricing
       }
 
       // Get channel - either the requested one or the first active one
@@ -517,14 +522,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Calculate message cost (already in BRL)
-      const messageCost = budgetManager.calculateMessageCost(messageData.type);
+      // Estimate message cost for budget checking
+      // NOTE: This is an estimate. Actual cost is finalized at delivery time.
+      const estimatedCost = await budgetManager.estimateMessageCost(
+        templateCategory,
+        departmentId,
+        messageData.to
+      );
 
       // Get current USD->BRL exchange rate for audit trail
       const currentExchangeRate = await getUSDtoBRL();
 
       // Check budget before processing message
-      const budgetCheck = await budgetManager.checkBudget(departmentId, messageCost);
+      const budgetCheck = await budgetManager.checkBudget(departmentId, estimatedCost);
       
       if (!budgetCheck.allowed) {
         Logger.warn(
@@ -545,6 +555,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Create message record in database (status: queued)
+      // NOTE: Cost is estimated here, finalized at delivery in webhook
       const message = await storage.createMessage({
         channelId: channel.id,
         departmentId: departmentId,
@@ -554,9 +565,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         content: messageData.content || null,
         messageType: messageData.type,
         templateName: messageData.templateName || null,
+        templateCategory: templateCategory, // Capture category snapshot for pricing
         templateVariables: messageData.templateVariables as any,
+        isFreeMessage: 0, // Will be updated at delivery if message is in CSW
         metadata: messageData.metadata as any,
-        costCents: messageCost, // Track cost for budget (in BRL cents)
+        costCents: estimatedCost, // Estimated cost - finalized at delivery
         exchangeRateBRL: currentExchangeRate.toFixed(4), // USD->BRL rate for audit
         metaMessageId: null,
         errorMessage: null,
@@ -1028,6 +1041,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         // Create inbound message record
+        // NOTE: Inbound messages are always FREE (costCents=0)
         const inboundMessage = await storage.createMessage({
           departmentId: channel.departmentId,
           channelId: channel.id,
@@ -1038,6 +1052,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           metaMessageId: webhookEvent.messageId,
           status: 'entregue',
           metadata: webhookEvent.metadata,
+          templateCategory: null, // Inbound messages don't use templates
+          isFreeMessage: 1, // Inbound messages are always free
+          costCents: 0, // Zero cost for inbound
         });
 
         Logger.info(
@@ -1125,6 +1142,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
           webhookEvent.errorMessage,
           webhookEvent.errorCode
         );
+
+        // Finalize message cost when delivered (only for outbound messages)
+        if (statusPTBR === 'entregue' && message.direction === 'OUT') {
+          try {
+            // Calculate final cost based on template category and CSW
+            const finalPricing = await pricingEngine.calculateMessageCost(
+              message.direction,
+              message.templateCategory,
+              message.departmentId,
+              message.contactPhone
+            );
+
+            // Get current exchange rate
+            const exchangeRate = await getUSDtoBRL();
+
+            // Update message with final pricing
+            await storage.setMessagePricing(message.id, {
+              costCents: finalPricing.costCents,
+              isFreeMessage: finalPricing.isFreeMessage ? 1 : 0,
+              templateCategory: message.templateCategory,
+              exchangeRateBRL: exchangeRate.toFixed(4),
+            });
+
+            Logger.info(
+              `Message ${message.id} finalized: cost=${finalPricing.costCents} cents, free=${finalPricing.isFreeMessage}`,
+              message.departmentId
+            );
+          } catch (error) {
+            Logger.error(
+              `Failed to finalize pricing for message ${message.id}`,
+              message.departmentId,
+              error
+            );
+          }
+        }
 
         if (webhookEvent.errorMessage) {
           Logger.error(
