@@ -30,10 +30,12 @@ export default function AdminDepartments() {
   const hasAdminKey = typeof window !== 'undefined' && localStorage.getItem('nexus_admin_key');
 
   // Fetch departments
-  const { data: departments, isLoading, error } = useQuery<DepartmentWithApiKey[]>({
+  const { data: departmentsResponse, isLoading, error } = useQuery<{ success: boolean; data: DepartmentWithApiKey[]; count: number }>({
     queryKey: ["/api/v1/admin/departments"],
     enabled: !!hasAdminKey,
   });
+  
+  const departments = departmentsResponse?.data || [];
 
   // Show login dialog if no admin key
   useEffect(() => {

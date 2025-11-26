@@ -26,16 +26,20 @@ export default function AdminChannels() {
   const hasAdminKey = typeof window !== 'undefined' && localStorage.getItem('nexus_admin_key');
 
   // Fetch all departments
-  const { data: departments } = useQuery<Department[]>({
+  const { data: departmentsResponse } = useQuery<{ success: boolean; data: Department[]; count: number }>({
     queryKey: ["/api/v1/admin/departments"],
     enabled: !!hasAdminKey,
   });
+  
+  const departments = departmentsResponse?.data || [];
 
   // Fetch all channels
-  const { data: channels, isLoading } = useQuery<(Channel & { department?: Department })[]>({
+  const { data: channelsResponse, isLoading } = useQuery<{ success: boolean; data: (Channel & { department?: Department })[]; count: number }>({
     queryKey: ["/api/v1/admin/channels"],
     enabled: !!hasAdminKey,
   });
+  
+  const channels = channelsResponse?.data || [];
 
   // Show login dialog if no admin key
   useEffect(() => {
