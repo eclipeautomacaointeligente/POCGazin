@@ -190,6 +190,7 @@ export const webhooksConfigRelations = relations(webhooksConfig, ({ one }) => ({
 export const insertDepartmentSchema = createInsertSchema(departments).omit({
   id: true,
   apiKeyHash: true, // will be generated server-side
+  apiKeyFingerprint: true, // will be generated server-side
   createdAt: true,
   updatedAt: true,
 }).extend({
