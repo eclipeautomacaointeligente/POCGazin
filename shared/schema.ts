@@ -44,6 +44,7 @@ export const channels = pgTable("channels", {
   departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
   phoneNumber: text("phone_number").notNull(), // e.g., "551199999001"
   metaPhoneId: text("meta_phone_id").notNull(), // WhatsApp Business Phone Number ID from Meta
+  metaWabaId: text("meta_waba_id"), // WhatsApp Business Account ID (for fetching templates)
   metaToken: text("meta_token").notNull(), // Access token for this specific number
   isActive: integer("is_active").notNull().default(1),
   createdAt: timestamp("created_at").notNull().defaultNow(),

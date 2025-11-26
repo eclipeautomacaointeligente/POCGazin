@@ -346,6 +346,80 @@ export class MetaWrapper {
     // Basic validation - tokens are typically long alphanumeric strings
     return token.length > 50 && /^[A-Za-z0-9_-]+$/.test(token);
   }
+
+  /**
+   * Fetch message templates from Meta WhatsApp Business API
+   * 
+   * @param wabaId - WhatsApp Business Account ID
+   * @param accessToken - Access token with whatsapp_business_management permission
+   * @returns Array of templates with name, content, variables, etc.
+   */
+  async fetchTemplates(wabaId: string, accessToken: string): Promise<MetaTemplate[]> {
+    try {
+      console.log(`[MetaWrapper] Fetching templates for WABA: ${wabaId}`);
+      
+      const url = `${this.META_BASE_URL}/${this.META_API_VERSION}/${wabaId}/message_templates?status=APPROVED&limit=100`;
+      
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        const errorData: MetaErrorResponse = await response.json();
+        console.error('[MetaWrapper] Meta API Error fetching templates:', errorData);
+        throw new Error(
+          `Meta API Error (${errorData.error.code}): ${errorData.error.message}`
+        );
+      }
+
+      const result = await response.json();
+      const templates: MetaTemplate[] = [];
+
+      for (const template of result.data || []) {
+        // Extract body component to get content and variable count
+        const bodyComponent = template.components?.find((c: any) => c.type === 'BODY');
+        const content = bodyComponent?.text || '';
+        
+        // Count variables ({{1}}, {{2}}, etc.)
+        const variableMatches = content.match(/\{\{\d+\}\}/g);
+        const variableCount = variableMatches ? variableMatches.length : 0;
+
+        templates.push({
+          name: template.name,
+          status: template.status,
+          category: template.category || 'UTILITY',
+          language: template.language || 'pt_BR',
+          content: content,
+          variableCount: variableCount,
+          components: template.components,
+          metaTemplateId: template.id,
+        });
+      }
+
+      console.log(`[MetaWrapper] Fetched ${templates.length} approved templates`);
+      return templates;
+
+    } catch (error) {
+      console.error('[MetaWrapper] Error fetching templates:', error);
+      throw error;
+    }
+  }
+}
+
+// Type definitions for Meta templates
+export interface MetaTemplate {
+  name: string;
+  status: string;
+  category: string;
+  language: string;
+  content: string;
+  variableCount: number;
+  components?: any[];
+  metaTemplateId?: string;
 }
 
 // Singleton instance
