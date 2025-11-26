@@ -26,13 +26,15 @@ import {
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, FileText, Trash2, Edit, Code } from "lucide-react";
-import type { MessageTemplate } from "@shared/schema";
+import { Plus, FileText, Trash2, Edit, Code, RefreshCw, Download } from "lucide-react";
+import type { MessageTemplate, Channel } from "@shared/schema";
 
 export default function TemplatesPage() {
   const { apiKey } = useAuth();
   const { toast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isSyncOpen, setIsSyncOpen] = useState(false);
+  const [selectedChannelId, setSelectedChannelId] = useState<string>("");
   const [editingTemplate, setEditingTemplate] = useState<MessageTemplate | null>(null);
   
   const [formData, setFormData] = useState({
@@ -49,7 +51,13 @@ export default function TemplatesPage() {
     enabled: !!apiKey,
   });
 
+  const { data: channelsData } = useQuery<{ data: Channel[] }>({
+    queryKey: ['/api/v1/channels'],
+    enabled: !!apiKey,
+  });
+
   const templates = templatesData?.data || [];
+  const channels = channelsData?.data || [];
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -147,6 +155,52 @@ export default function TemplatesPage() {
     },
   });
 
+  const syncMutation = useMutation({
+    mutationFn: async (channelId: string) => {
+      const response = await fetch('/api/v1/templates/sync', {
+        method: 'POST',
+        body: JSON.stringify({ channelId }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(apiKey),
+        },
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Erro ao sincronizar templates');
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Templates sincronizados",
+        description: data.message || `${data.data?.created || 0} templates importados da Meta`,
+      });
+      setIsSyncOpen(false);
+      setSelectedChannelId("");
+      queryClient.invalidateQueries({ queryKey: ['/api/v1/templates'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Erro ao sincronizar",
+        description: error.message || "Não foi possível sincronizar templates da Meta",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleSync = () => {
+    if (!selectedChannelId) {
+      toast({
+        title: "Selecione um canal",
+        description: "Escolha um canal para buscar os templates",
+        variant: "destructive",
+      });
+      return;
+    }
+    syncMutation.mutate(selectedChannelId);
+  };
+
   const resetForm = () => {
     setFormData({
       name: "",
@@ -209,13 +263,72 @@ export default function TemplatesPage() {
             Gerencie seus templates de mensagens para envio rápido
           </p>
         </div>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-create-template" onClick={resetForm}>
-              <Plus className="h-4 w-4 mr-2" />
-              Novo Template
-            </Button>
-          </DialogTrigger>
+        <div className="flex gap-2">
+          <Dialog open={isSyncOpen} onOpenChange={setIsSyncOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" data-testid="button-sync-templates">
+                <Download className="h-4 w-4 mr-2" />
+                Sincronizar da Meta
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Sincronizar Templates da Meta</DialogTitle>
+                <DialogDescription>
+                  Importe automaticamente seus templates aprovados do WhatsApp Business
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label>Selecione o Canal</Label>
+                  <Select value={selectedChannelId} onValueChange={setSelectedChannelId}>
+                    <SelectTrigger data-testid="select-sync-channel">
+                      <SelectValue placeholder="Escolha um canal" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {channels.map((channel) => (
+                        <SelectItem key={channel.id} value={channel.id}>
+                          {channel.phoneNumber}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    O canal precisa ter o WABA ID configurado para sincronizar templates
+                  </p>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsSyncOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button 
+                  onClick={handleSync}
+                  disabled={syncMutation.isPending || !selectedChannelId}
+                  data-testid="button-confirm-sync"
+                >
+                  {syncMutation.isPending ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                      Sincronizando...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4 mr-2" />
+                      Sincronizar
+                    </>
+                  )}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-create-template" onClick={resetForm}>
+                <Plus className="h-4 w-4 mr-2" />
+                Novo Template
+              </Button>
+            </DialogTrigger>
           <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>Criar Novo Template</DialogTitle>
@@ -242,6 +355,7 @@ export default function TemplatesPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {isLoading && (
