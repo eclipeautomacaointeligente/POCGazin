@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,19 +21,44 @@ export default function AdminDepartments() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [newApiKey, setNewApiKey] = useState<string | null>(null);
   const [copiedApiKey, setCopiedApiKey] = useState(false);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
   const { toast } = useToast();
 
+  // Check if admin key exists
+  const hasAdminKey = typeof window !== 'undefined' && localStorage.getItem('nexus_admin_key');
+
   // Fetch departments
-  const { data: departments, isLoading } = useQuery<DepartmentWithApiKey[]>({
+  const { data: departments, isLoading, error } = useQuery<DepartmentWithApiKey[]>({
     queryKey: ["/api/v1/admin/departments"],
+    enabled: !!hasAdminKey,
   });
+
+  // Show login dialog if no admin key
+  useEffect(() => {
+    if (!hasAdminKey) {
+      setShowAdminLogin(true);
+    }
+  }, [hasAdminKey]);
+
+  const handleAdminLogin = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const adminKey = formData.get("adminKey") as string;
+    
+    if (adminKey) {
+      localStorage.setItem('nexus_admin_key', adminKey);
+      setShowAdminLogin(false);
+      window.location.reload();
+    }
+  };
 
   // Create department mutation
   const createMutation = useMutation({
     mutationFn: async (data: { name: string; monthlyBudgetLimit?: number }) => {
-      const response = await apiRequest<{ data: DepartmentWithApiKey }>("/api/v1/admin/departments", {
+      const response = await apiRequest("/api/v1/admin/departments", {
         method: "POST",
         body: JSON.stringify(data),
+        useAdminAuth: true,
       });
       return response.data;
     },
@@ -60,6 +85,7 @@ export default function AdminDepartments() {
       await apiRequest(`/api/v1/admin/departments/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ isActive: isActive ? 0 : 1 }),
+        useAdminAuth: true,
       });
     },
     onSuccess: () => {
@@ -105,6 +131,40 @@ export default function AdminDepartments() {
       currency: "BRL",
     }).format(cents / 100);
   };
+
+  // Show login dialog if no admin key
+  if (showAdminLogin) {
+    return (
+      <div className="container mx-auto p-6 max-w-md">
+        <Card>
+          <CardHeader>
+            <CardTitle>Autenticação de Administrador</CardTitle>
+            <CardDescription>
+              Insira a chave de admin para acessar esta área
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleAdminLogin} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="adminKey">Chave de Admin (ADMIN_API_KEY)</Label>
+                <Input
+                  id="adminKey"
+                  name="adminKey"
+                  type="password"
+                  placeholder="Digite a chave de administrador"
+                  required
+                  data-testid="input-admin-key"
+                />
+              </div>
+              <Button type="submit" className="w-full" data-testid="button-login-admin">
+                Entrar
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto p-6 space-y-6">

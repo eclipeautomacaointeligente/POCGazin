@@ -1,5 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,17 +17,42 @@ import type { Channel, Department } from "@shared/schema";
 export default function AdminChannels() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [selectedDepartment, setSelectedDepartment] = useState<string>("");
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
   const { toast } = useToast();
+
+  // Check if admin key exists
+  const hasAdminKey = typeof window !== 'undefined' && localStorage.getItem('nexus_admin_key');
 
   // Fetch all departments
   const { data: departments } = useQuery<Department[]>({
     queryKey: ["/api/v1/admin/departments"],
+    enabled: !!hasAdminKey,
   });
 
   // Fetch all channels
   const { data: channels, isLoading } = useQuery<(Channel & { department?: Department })[]>({
     queryKey: ["/api/v1/admin/channels"],
+    enabled: !!hasAdminKey,
   });
+
+  // Show login dialog if no admin key
+  useEffect(() => {
+    if (!hasAdminKey) {
+      setShowAdminLogin(true);
+    }
+  }, [hasAdminKey]);
+
+  const handleAdminLogin = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const adminKey = formData.get("adminKey") as string;
+    
+    if (adminKey) {
+      localStorage.setItem('nexus_admin_key', adminKey);
+      setShowAdminLogin(false);
+      window.location.reload();
+    }
+  };
 
   // Create channel mutation
   const createMutation = useMutation({
@@ -41,6 +66,7 @@ export default function AdminChannels() {
       await apiRequest("/api/v1/admin/channels", {
         method: "POST",
         body: JSON.stringify(data),
+        useAdminAuth: true,
       });
     },
     onSuccess: () => {
@@ -67,6 +93,7 @@ export default function AdminChannels() {
       await apiRequest(`/api/v1/admin/channels/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ isActive: isActive ? 0 : 1 }),
+        useAdminAuth: true,
       });
     },
     onSuccess: () => {
@@ -105,6 +132,40 @@ export default function AdminChannels() {
     }
     return phone;
   };
+
+  // Show login dialog if no admin key
+  if (showAdminLogin) {
+    return (
+      <div className="container mx-auto p-6 max-w-md">
+        <Card>
+          <CardHeader>
+            <CardTitle>Autenticação de Administrador</CardTitle>
+            <CardDescription>
+              Insira a chave de admin para acessar esta área
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleAdminLogin} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="adminKey">Chave de Admin (ADMIN_API_KEY)</Label>
+                <Input
+                  id="adminKey"
+                  name="adminKey"
+                  type="password"
+                  placeholder="Digite a chave de administrador"
+                  required
+                  data-testid="input-admin-key"
+                />
+              </div>
+              <Button type="submit" className="w-full" data-testid="button-login-admin">
+                Entrar
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto p-6 space-y-6">

@@ -7,24 +7,6 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
-export async function apiRequest(
-  method: string,
-  url: string,
-  data?: unknown | undefined,
-): Promise<Response> {
-  const res = await fetch(url, {
-    method,
-    headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
-  });
-
-  await throwIfResNotOk(res);
-  return res;
-}
-
-type UnauthorizedBehavior = "returnNull" | "throw";
-
 function getStoredApiKey(): string | null {
   if (typeof window !== 'undefined') {
     return localStorage.getItem('nexus_api_key');
@@ -32,19 +14,73 @@ function getStoredApiKey(): string | null {
   return null;
 }
 
+function getStoredAdminKey(): string | null {
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem('nexus_admin_key');
+  }
+  return null;
+}
+
+export async function apiRequest(
+  url: string,
+  options?: {
+    method?: string;
+    body?: string;
+    useAdminAuth?: boolean;
+  },
+): Promise<any> {
+  const { method = 'GET', body, useAdminAuth = false } = options || {};
+  
+  const headers: Record<string, string> = {};
+  
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (useAdminAuth) {
+    const adminKey = getStoredAdminKey();
+    if (adminKey) {
+      headers['X-Nexus-Admin-Token'] = adminKey;
+    }
+  } else {
+    const apiKey = getStoredApiKey();
+    if (apiKey) {
+      headers['X-Nexus-Token'] = apiKey;
+    }
+  }
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    body,
+    credentials: "include",
+  });
+
+  await throwIfResNotOk(res);
+  return await res.json();
+}
+
+type UnauthorizedBehavior = "returnNull" | "throw";
+
 export const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
     const apiKey = getStoredApiKey();
+    const adminKey = getStoredAdminKey();
+    const url = queryKey[0] as string;
+    const isAdminRoute = url.includes('/api/v1/admin/');
+    
     const headers: Record<string, string> = {};
     
-    if (apiKey) {
+    if (isAdminRoute && adminKey) {
+      headers['X-Nexus-Admin-Token'] = adminKey;
+    } else if (apiKey) {
       headers['X-Nexus-Token'] = apiKey;
     }
 
-    const res = await fetch(queryKey[0] as string, {
+    const res = await fetch(url, {
       credentials: "include",
       headers,
     });
