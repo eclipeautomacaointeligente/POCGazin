@@ -26,20 +26,46 @@ export default function AdminChannels() {
   const hasAdminKey = typeof window !== 'undefined' && localStorage.getItem('nexus_admin_key');
 
   // Fetch all departments
-  const { data: departmentsResponse } = useQuery<{ success: boolean; data: Department[]; count: number }>({
+  const { data: departmentsResponse, error: departmentsError } = useQuery<{ success: boolean; data: Department[]; count: number }>({
     queryKey: ["/api/v1/admin/departments"],
     enabled: !!hasAdminKey,
+    retry: false,
   });
   
   const departments = departmentsResponse?.data || [];
 
   // Fetch all channels
-  const { data: channelsResponse, isLoading } = useQuery<{ success: boolean; data: (Channel & { department?: Department })[]; count: number }>({
+  const { data: channelsResponse, isLoading, error } = useQuery<{ success: boolean; data: (Channel & { department?: Department })[]; count: number }>({
     queryKey: ["/api/v1/admin/channels"],
     enabled: !!hasAdminKey,
+    retry: false,
   });
   
   const channels = channelsResponse?.data || [];
+  
+  // Handle authentication errors
+  useEffect(() => {
+    const currentError = error || departmentsError;
+    if (currentError) {
+      const errorMessage = currentError.message;
+      // Check if it's a 401 Unauthorized error
+      if (errorMessage.includes('401')) {
+        localStorage.removeItem('nexus_admin_key');
+        toast({
+          title: "Chave de admin inválida",
+          description: "A chave de administrador expirou ou é inválida. Por favor, faça login novamente.",
+          variant: "destructive",
+        });
+        setShowAdminLogin(true);
+      } else {
+        toast({
+          title: "Erro ao carregar dados",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      }
+    }
+  }, [error, departmentsError, toast]);
 
   // Show login dialog if no admin key
   useEffect(() => {

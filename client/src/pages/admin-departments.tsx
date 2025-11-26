@@ -33,9 +33,33 @@ export default function AdminDepartments() {
   const { data: departmentsResponse, isLoading, error } = useQuery<{ success: boolean; data: DepartmentWithApiKey[]; count: number }>({
     queryKey: ["/api/v1/admin/departments"],
     enabled: !!hasAdminKey,
+    retry: false,
   });
   
   const departments = departmentsResponse?.data || [];
+  
+  // Handle authentication errors
+  useEffect(() => {
+    if (error) {
+      const errorMessage = error.message;
+      // Check if it's a 401 Unauthorized error
+      if (errorMessage.includes('401')) {
+        localStorage.removeItem('nexus_admin_key');
+        toast({
+          title: "Chave de admin inválida",
+          description: "A chave de administrador expirou ou é inválida. Por favor, faça login novamente.",
+          variant: "destructive",
+        });
+        setShowAdminLogin(true);
+      } else {
+        toast({
+          title: "Erro ao carregar departamentos",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      }
+    }
+  }, [error, toast]);
 
   // Show login dialog if no admin key
   useEffect(() => {
