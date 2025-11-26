@@ -4,6 +4,10 @@
 WhatsApp Business API Gateway with multi-tenant architecture. Each department gets isolated API keys, phone numbers (channels), and message management.
 
 ## Recent Changes (November 26, 2025)
+- ✅ **Analytics Dashboard**: Comprehensive analytics page with KPIs, interactive charts, and filterable message table
+- ✅ **Error Visibility**: Enhanced UI with tooltips showing detailed error explanations for failed messages
+- ✅ **Template Language**: Dynamic language selection from database for WhatsApp templates
+- ✅ **Reliability Fixes**: Complete error capture (errorMessage + errorCode), prevention of stuck messages
 - ✅ **Frontend Messaging Dashboard**: Complete React frontend with login, messaging, and template management
 - ✅ **Message Templates**: Database table for reusable templates with variable substitution
 - ✅ **Channel Selection**: Frontend allows selecting specific phone numbers for sending messages
@@ -252,7 +256,8 @@ client/src/
 └── pages/
     ├── login.tsx             # API key login page
     ├── messaging.tsx         # Message composer with template selection
-    └── templates.tsx         # Template CRUD management
+    ├── templates.tsx         # Template CRUD management
+    └── analytics.tsx         # Analytics dashboard with KPIs and charts
 ```
 
 ### Authentication Flow
@@ -267,15 +272,50 @@ client/src/
 - **Template Messages**: Select pre-configured templates, fill variables, preview
 - **Message History**: View sent/received messages with status badges
 - **Template Management**: Create, edit, delete message templates
+- **Analytics Dashboard**: Comprehensive analytics with KPIs, charts, and filters
+
+### Analytics Dashboard
+The analytics dashboard (`/analytics`) provides deep insights into messaging performance:
+
+**Key Performance Indicators (KPIs)**:
+- Total Messages (with date range)
+- Success Rate (percentage)
+- Messages Sent (successfully delivered)
+- Messages Failed (with errors)
+- Total Cost (USD accumulated)
+
+**Interactive Charts**:
+- **Timeline Chart**: Line graph showing message volume over time (total, sent, failed)
+- **Status Distribution**: Pie chart displaying breakdown by status (sent, delivered, read, failed, queued)
+- **Top Recipients**: Bar chart highlighting the 10 most contacted phone numbers
+
+**Advanced Filters**:
+- **Date Range**: Today, 7 days, 14 days, 30 days, 90 days
+- **Status Filter**: All, Sent, Delivered, Read, Failed, Queued
+- **Channel Filter**: Filter by specific phone number
+- **Search**: Find messages by phone number or content
+
+**Message Table**:
+- Paginated view (50 messages per page)
+- Real-time updates (auto-refresh every 10 seconds)
+- Columns: Date/Time, Recipient, Type, Content, Status, Cost
+- Smart pagination controls with page numbers
+
+**Technical Features**:
+- Memoized data processing for optimal performance
+- Empty states for charts when no data available
+- Loading skeletons during data fetch
+- Responsive grid layouts for all screen sizes
 
 ## Future Enhancements
 
 - [x] Frontend messaging dashboard (COMPLETED)
 - [x] Message templates management (COMPLETED)
+- [x] Analytics dashboard with KPIs and charts (COMPLETED)
 - [ ] Frontend admin dashboard for department management
-- [ ] Executive analytics dashboard
 - [ ] Rate limiting per department
 - [ ] Multi-language support
 - [ ] WebSocket for real-time updates
 - [ ] Budget alert notifications (email/webhook)
 - [ ] Transaction-level budget protection (prevent race conditions)
+- [ ] Server-side filtering and pagination for analytics (scalability)
