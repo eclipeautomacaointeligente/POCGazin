@@ -62,7 +62,6 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
         title: "Mensagem enviada",
         description: "Sua mensagem foi enviada com sucesso!",
       });
-      setRecipientPhone("");
       setMessageContent("");
       setSelectedTemplate(null);
       setTemplateVariables([]);
