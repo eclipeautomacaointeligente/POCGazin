@@ -141,19 +141,32 @@ export class PricingEngine {
     referenceTimestamp: Date = new Date()
   ): Promise<boolean> {
     try {
+      console.log(`[PricingEngine] Checking CSW for contact: ${contactPhone}`);
+      console.log(`[PricingEngine] Department ID: ${departmentId}`);
+      console.log(`[PricingEngine] Reference timestamp: ${referenceTimestamp.toISOString()}`);
+      
       const lastInboundTimestamp = await this.storage.getLastInboundTimestamp(
         departmentId,
         contactPhone
       );
 
+      console.log(`[PricingEngine] Last inbound timestamp: ${lastInboundTimestamp ? lastInboundTimestamp.toISOString() : 'null'}`);
+
       if (!lastInboundTimestamp) {
         // No previous inbound message from this contact
+        console.log('[PricingEngine] No inbound message found for this contact');
         return false;
       }
 
       // CRITICAL: Compare against referenceTimestamp (send time), not current time
       const timeSinceLastInbound = referenceTimestamp.getTime() - lastInboundTimestamp.getTime();
-      return timeSinceLastInbound <= CSW_DURATION_MS;
+      const hoursAgo = (timeSinceLastInbound / (1000 * 60 * 60)).toFixed(2);
+      const isWithin = timeSinceLastInbound <= CSW_DURATION_MS;
+      
+      console.log(`[PricingEngine] Time since last inbound: ${hoursAgo} hours`);
+      console.log(`[PricingEngine] Within 24h CSW: ${isWithin}`);
+      
+      return isWithin;
 
     } catch (error) {
       // If we can't determine CSW status, be conservative and charge
