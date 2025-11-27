@@ -60,15 +60,16 @@ export function normalizePhoneNumber(phone: string): string {
   // Remove all non-digit characters
   let normalized = phone.replace(/\D/g, '');
   
-  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits
-  // If we have 13+ digits starting with "55", assume duplicate and take last 12
+  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits max
+  // If we have 13+ digits starting with "55", take last 12 digits (standard format)
   if (normalized.length >= 13 && normalized.startsWith('55')) {
     const last12 = normalized.slice(-12);
-    console.log(`[PhoneNormalization] ${original} (${normalized.length} digits) -> ${last12} (removed duplicate prefix)`);
+    console.log(`[PhoneNormalization] ${original} (${normalized.length} digits) -> ${last12} (took last 12)`);
     normalized = last12;
   }
-  // If doesn't have country code, add it
-  else if (!normalized.startsWith('55') && normalized.length >= 10) {
+  
+  // Ensure it starts with country code 55
+  if (!normalized.startsWith('55') && normalized.length >= 10) {
     console.log(`[PhoneNormalization] ${original} -> 55${normalized} (added country code)`);
     normalized = '55' + normalized;
   }
