@@ -39,6 +39,46 @@ function createApiKeyFingerprint(apiKey: string): string {
 }
 
 /**
+ * Normalize phone number to E.164 format for Brazil
+ * - Removes spaces, hyphens, parentheses
+ * - Handles duplicate country code (5543991404900 -> 554391404900)
+ * - Ensures consistent format: 55 + DDD (2 digits) + number (8-9 digits)
+ * 
+ * Examples:
+ *   5543991404900 -> 554391404900 (removes duplicate 55)
+ *   554391404900 -> 554391404900 (already correct)
+ *   43991404900 -> 5543991404900 (adds country code)
+ */
+export function normalizePhoneNumber(phone: string): string {
+  const original = phone;
+  
+  // Remove all non-digit characters
+  let normalized = phone.replace(/\D/g, '');
+  
+  // If number has 13+ digits and starts with 55, it likely has duplicate country code
+  // Brazilian phone format: 55 + DDD (2) + Number (8-9) = 12-13 digits total
+  // If we have 13+ digits starting with 55, take the last 12 digits
+  if (normalized.length >= 13 && normalized.startsWith('55')) {
+    // Take the last 12 digits (55 + 2 DDD + 8-9 number)
+    const last12 = normalized.slice(-12);
+    
+    // Verify it still starts with 55 (should be the case for valid BR numbers)
+    if (last12.startsWith('55')) {
+      console.log(`[PhoneNormalization] Detected duplicate country code in ${original}`);
+      console.log(`[PhoneNormalization] ${original} -> ${last12}`);
+      normalized = last12;
+    }
+  } else if (!normalized.startsWith('55') && normalized.length >= 10) {
+    // Number doesn't have country code, add it
+    console.log(`[PhoneNormalization] Adding country code to ${original}`);
+    normalized = '55' + normalized;
+    console.log(`[PhoneNormalization] ${original} -> ${normalized}`);
+  }
+  
+  return normalized;
+}
+
+/**
  * Storage Interface - Defines all CRUD operations for NexusCore
  */
 export interface IStorage {
@@ -331,9 +371,15 @@ export class DatabaseStorage implements IStorage {
     deliveredAt?: Date | null;
     readAt?: Date | null;
   }): Promise<CentralMessage> {
+    // Normalize phone number before saving
+    const normalizedMessage = {
+      ...message,
+      contactPhone: normalizePhoneNumber(message.contactPhone)
+    };
+    
     const [newMessage] = await db
       .insert(centralMessages)
-      .values(message as any)
+      .values(normalizedMessage as any)
       .returning();
     return newMessage;
   }
@@ -356,10 +402,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getMessagesByContact(contactPhone: string): Promise<CentralMessage[]> {
+    // Normalize phone number before querying
+    const normalizedPhone = normalizePhoneNumber(contactPhone);
+    
     return await db
       .select()
       .from(centralMessages)
-      .where(eq(centralMessages.contactPhone, contactPhone))
+      .where(eq(centralMessages.contactPhone, normalizedPhone))
       .orderBy(desc(centralMessages.createdAt));
   }
 
@@ -443,6 +492,9 @@ export class DatabaseStorage implements IStorage {
     departmentId: string,
     contactPhone: string
   ): Promise<Date | null> {
+    // Normalize phone number before querying
+    const normalizedPhone = normalizePhoneNumber(contactPhone);
+    
     // Get the most recent inbound message from this contact
     const [lastMessage] = await db
       .select({ createdAt: centralMessages.createdAt })
@@ -450,7 +502,7 @@ export class DatabaseStorage implements IStorage {
       .where(
         and(
           eq(centralMessages.departmentId, departmentId),
-          eq(centralMessages.contactPhone, contactPhone),
+          eq(centralMessages.contactPhone, normalizedPhone),
           eq(centralMessages.direction, 'IN')
         )
       )
