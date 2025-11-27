@@ -46,11 +46,11 @@ function createApiKeyFingerprint(apiKey: string): string {
  * 
  * Logic:
  *   1. Strip non-digits
- *   2. If 13+ digits starting with "55", remove first 2 chars and add "55" back
- *   3. If doesn't start with "55", add it
+ *   2. If 13+ digits starting with "55", take last 12 digits (removing duplicate prefix)
+ *   3. If doesn't start with "55" and has 10+ digits, add "55"
  * 
  * Examples:
- *   5543991404900 (13 digits) -> 43991404900 -> 554391404900 (12 digits)
+ *   5543991404900 (13 digits) -> 554391404900 (last 12 digits)
  *   554391404900 (12 digits) -> 554391404900 (already correct)
  *   43991404900 (11 digits) -> 5543991404900 (adds country code)
  */
@@ -60,27 +60,17 @@ export function normalizePhoneNumber(phone: string): string {
   // Remove all non-digit characters
   let normalized = phone.replace(/\D/g, '');
   
-  // Track if we removed duplicate country code
-  let removedDuplicate = false;
-  
-  // Check for duplicate country code: 13+ digits starting with "55"
-  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits max
-  // If we have 13+ digits, the first "55" is likely a duplicate
+  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits
+  // If we have 13+ digits starting with "55", assume duplicate and take last 12
   if (normalized.length >= 13 && normalized.startsWith('55')) {
-    // Remove the first "55" (indices 0-1)
-    normalized = normalized.substring(2);
-    removedDuplicate = true;
-    console.log(`[PhoneNormalization] Removed duplicate country code from ${original}`);
+    const last12 = normalized.slice(-12);
+    console.log(`[PhoneNormalization] ${original} (${normalized.length} digits) -> ${last12} (removed duplicate prefix)`);
+    normalized = last12;
   }
-  
-  // Ensure it starts with country code 55
-  if (!normalized.startsWith('55') && normalized.length >= 10) {
+  // If doesn't have country code, add it
+  else if (!normalized.startsWith('55') && normalized.length >= 10) {
+    console.log(`[PhoneNormalization] ${original} -> 55${normalized} (added country code)`);
     normalized = '55' + normalized;
-    if (removedDuplicate) {
-      console.log(`[PhoneNormalization] ${original} -> ${normalized} (removed duplicate)`);
-    } else {
-      console.log(`[PhoneNormalization] ${original} -> ${normalized} (added country code)`);
-    }
   }
   
   return normalized;
