@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, FileText, LogOut, Phone, Settings, BarChart3, Building2, Radio } from "lucide-react";
+import { MessageSquare, FileText, LogOut, Phone, Settings, BarChart3, Building2, Radio, Users } from "lucide-react";
 import type { Channel } from "@shared/schema";
 
 interface AppSidebarProps {
@@ -45,6 +45,7 @@ export function AppSidebar({ selectedChannelId, onChannelChange }: AppSidebarPro
   const menuItems = [
     { title: "Mensagens", url: "/", icon: MessageSquare },
     { title: "Templates", url: "/templates", icon: FileText },
+    { title: "Contatos", url: "/contacts", icon: Users },
     { title: "Analytics", url: "/analytics", icon: BarChart3 },
   ];
 

@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import LoginPage from "@/pages/login";
 import MessagingPage from "@/pages/messaging";
 import TemplatesPage from "@/pages/templates";
+import ContactsPage from "@/pages/contacts";
 import AnalyticsPage from "@/pages/analytics";
 import AdminDepartments from "@/pages/admin-departments";
 import AdminChannels from "@/pages/admin-channels";
@@ -74,6 +75,7 @@ function AuthenticatedApp() {
                 <MessagingPage selectedChannelId={selectedChannelId} />
               </Route>
               <Route path="/templates" component={TemplatesPage} />
+              <Route path="/contacts" component={ContactsPage} />
               <Route path="/analytics" component={AnalyticsPage} />
               <Route path="/admin/departments" component={AdminDepartments} />
               <Route path="/admin/channels" component={AdminChannels} />
