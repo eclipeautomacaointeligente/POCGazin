@@ -516,7 +516,7 @@ function MessageCard({ message }: { message: CentralMessage }) {
   const isOutbound = message.direction === 'OUT';
   
   const getErrorInfo = () => {
-    if (message.status !== 'failed' || !message.errorCode) return null;
+    if (message.status !== 'falhou' || !message.errorCode) return null;
     
     const errorMap: Record<string, { title: string; description: string }> = {
       '131047': {
