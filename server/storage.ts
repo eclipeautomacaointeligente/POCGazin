@@ -5,6 +5,7 @@ import {
   apiLogs,
   webhooksConfig,
   messageTemplates,
+  contacts,
   type Department,
   type InsertDepartment,
   type Channel,
@@ -15,6 +16,8 @@ import {
   type InsertWebhookConfig,
   type MessageTemplate,
   type InsertMessageTemplate,
+  type Contact,
+  type InsertContact,
   type DepartmentWithApiKey,
   type MetaGlobalCredentials,
   type InsertMetaCredentials,
@@ -167,6 +170,13 @@ export interface IStorage {
   getTemplatesByDepartment(departmentId: string): Promise<MessageTemplate[]>;
   updateTemplate(id: string, updates: Partial<InsertMessageTemplate>): Promise<MessageTemplate | undefined>;
   deleteTemplate(id: string): Promise<boolean>;
+
+  // Contact operations
+  createContact(contact: InsertContact): Promise<Contact>;
+  getContact(id: string): Promise<Contact | undefined>;
+  getContactsByDepartment(departmentId: string): Promise<Contact[]>;
+  updateContact(id: string, updates: Partial<InsertContact>): Promise<Contact | undefined>;
+  deleteContact(id: string): Promise<boolean>;
 
   // Meta Global Credentials operations
   getMetaCredentials(): Promise<MaskedMetaCredentials | null>;
@@ -644,6 +654,63 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .delete(messageTemplates)
       .where(eq(messageTemplates.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
+  }
+
+  // ========== CONTACT OPERATIONS ==========
+
+  async createContact(contact: InsertContact): Promise<Contact> {
+    // Normalize phone number before saving
+    const normalizedContact = {
+      ...contact,
+      phoneNumber: normalizePhoneNumber(contact.phoneNumber)
+    };
+
+    const [newContact] = await db
+      .insert(contacts)
+      .values(normalizedContact)
+      .returning();
+    return newContact;
+  }
+
+  async getContact(id: string): Promise<Contact | undefined> {
+    const [contact] = await db
+      .select()
+      .from(contacts)
+      .where(eq(contacts.id, id))
+      .limit(1);
+    return contact || undefined;
+  }
+
+  async getContactsByDepartment(departmentId: string): Promise<Contact[]> {
+    return await db
+      .select()
+      .from(contacts)
+      .where(and(
+        eq(contacts.departmentId, departmentId),
+        eq(contacts.isActive, 1)
+      ))
+      .orderBy(desc(contacts.name));
+  }
+
+  async updateContact(id: string, updates: Partial<InsertContact>): Promise<Contact | undefined> {
+    // Normalize phone number if provided
+    const normalizedUpdates = updates.phoneNumber 
+      ? { ...updates, phoneNumber: normalizePhoneNumber(updates.phoneNumber) }
+      : updates;
+
+    const [updated] = await db
+      .update(contacts)
+      .set(normalizedUpdates)
+      .where(eq(contacts.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteContact(id: string): Promise<boolean> {
+    const result = await db
+      .delete(contacts)
+      .where(eq(contacts.id, id));
     return result.rowCount !== null && result.rowCount > 0;
   }
 
