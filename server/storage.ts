@@ -44,10 +44,15 @@ function createApiKeyFingerprint(apiKey: string): string {
  * - Handles duplicate country code (5543991404900 -> 554391404900)
  * - Ensures consistent format: 55 + DDD (2 digits) + number (8-9 digits)
  * 
+ * Logic:
+ *   1. Strip non-digits
+ *   2. If 13+ digits starting with "55", remove first 2 chars and add "55" back
+ *   3. If doesn't start with "55", add it
+ * 
  * Examples:
- *   5543991404900 -> 554391404900 (removes duplicate 55)
- *   554391404900 -> 554391404900 (already correct)
- *   43991404900 -> 5543991404900 (adds country code)
+ *   5543991404900 (13 digits) -> 43991404900 -> 554391404900 (12 digits)
+ *   554391404900 (12 digits) -> 554391404900 (already correct)
+ *   43991404900 (11 digits) -> 5543991404900 (adds country code)
  */
 export function normalizePhoneNumber(phone: string): string {
   const original = phone;
@@ -55,24 +60,27 @@ export function normalizePhoneNumber(phone: string): string {
   // Remove all non-digit characters
   let normalized = phone.replace(/\D/g, '');
   
-  // If number has 13+ digits and starts with 55, it likely has duplicate country code
-  // Brazilian phone format: 55 + DDD (2) + Number (8-9) = 12-13 digits total
-  // If we have 13+ digits starting with 55, take the last 12 digits
+  // Track if we removed duplicate country code
+  let removedDuplicate = false;
+  
+  // Check for duplicate country code: 13+ digits starting with "55"
+  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits max
+  // If we have 13+ digits, the first "55" is likely a duplicate
   if (normalized.length >= 13 && normalized.startsWith('55')) {
-    // Take the last 12 digits (55 + 2 DDD + 8-9 number)
-    const last12 = normalized.slice(-12);
-    
-    // Verify it still starts with 55 (should be the case for valid BR numbers)
-    if (last12.startsWith('55')) {
-      console.log(`[PhoneNormalization] Detected duplicate country code in ${original}`);
-      console.log(`[PhoneNormalization] ${original} -> ${last12}`);
-      normalized = last12;
-    }
-  } else if (!normalized.startsWith('55') && normalized.length >= 10) {
-    // Number doesn't have country code, add it
-    console.log(`[PhoneNormalization] Adding country code to ${original}`);
+    // Remove the first "55" (indices 0-1)
+    normalized = normalized.substring(2);
+    removedDuplicate = true;
+    console.log(`[PhoneNormalization] Removed duplicate country code from ${original}`);
+  }
+  
+  // Ensure it starts with country code 55
+  if (!normalized.startsWith('55') && normalized.length >= 10) {
     normalized = '55' + normalized;
-    console.log(`[PhoneNormalization] ${original} -> ${normalized}`);
+    if (removedDuplicate) {
+      console.log(`[PhoneNormalization] ${original} -> ${normalized} (removed duplicate)`);
+    } else {
+      console.log(`[PhoneNormalization] ${original} -> ${normalized} (added country code)`);
+    }
   }
   
   return normalized;
