@@ -409,7 +409,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Get channel info (includes phoneNumberId and apiKey)
-      const channel = await storage.getChannelById(channelId);
+      const channel = await storage.getChannel(channelId);
       if (!channel) {
         return res.status(404).json({
           success: false,
@@ -427,12 +427,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         templateLanguage,
       };
 
-      Logger.info(`[Admin Test] Sending ${type} message to ${to} via channel ${channel.name}`);
+      Logger.info(`[Admin Test] Sending ${type} message to ${to} via channel ${channel.phoneNumber}`);
 
       // Send message via Meta API
       const wamid = await metaWrapper.sendMessage(
-        channel.phoneNumberId,
-        channel.apiKey,
+        channel.metaPhoneId,
+        channel.metaToken,
         messageRequest
       );
 
@@ -443,7 +443,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         message: 'Test message sent successfully',
         data: {
           wamid,
-          channel: channel.name,
+          channel: channel.phoneNumber,
           to,
           type,
         },
