@@ -143,6 +143,21 @@ export const webhooksConfig = pgTable("webhooks_config", {
   deptIdx: index("webhook_dept_idx").on(table.departmentId),
 }));
 
+// Contacts Table - Saved contacts per department
+export const contacts = pgTable("contacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  departmentId: varchar("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  name: text("name").notNull(), // contact name
+  phoneNumber: text("phone_number").notNull(), // normalized phone number (e.g., "5543991404900")
+  isActive: integer("is_active").notNull().default(1), // 1 = active, 0 = inactive
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  deptIdx: index("contact_dept_idx").on(table.departmentId),
+  phoneIdx: index("contact_phone_idx").on(table.phoneNumber),
+  nameIdx: index("contact_name_idx").on(table.name),
+}));
+
 // MetaGlobalCredentials Table - Global Meta WhatsApp API credentials (single row)
 // Sensitive fields (appSecret, webhookVerifyToken) are encrypted with AES-256-GCM
 export const metaGlobalCredentials = pgTable("meta_global_credentials", {
@@ -168,6 +183,7 @@ export const departmentsRelations = relations(departments, ({ many }) => ({
   apiLogs: many(apiLogs),
   webhooks: many(webhooksConfig),
   templates: many(messageTemplates),
+  contacts: many(contacts),
 }));
 
 export const messageTemplatesRelations = relations(messageTemplates, ({ one }) => ({
@@ -206,6 +222,13 @@ export const apiLogsRelations = relations(apiLogs, ({ one }) => ({
 export const webhooksConfigRelations = relations(webhooksConfig, ({ one }) => ({
   department: one(departments, {
     fields: [webhooksConfig.departmentId],
+    references: [departments.id],
+  }),
+}));
+
+export const contactsRelations = relations(contacts, ({ one }) => ({
+  department: one(departments, {
+    fields: [contacts.departmentId],
     references: [departments.id],
   }),
 }));
@@ -309,6 +332,19 @@ export const insertMetaCredentialsSchema = createInsertSchema(metaGlobalCredenti
   apiVersion: z.string().regex(/^v\d+\.\d+$/, "Versão da API inválida (formato: vX.Y)").default("v21.0"),
 });
 
+export const insertContactSchema = createInsertSchema(contacts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  departmentId: z.string().uuid("Department ID inválido"),
+  name: z.string().min(2, "Nome deve ter no mínimo 2 caracteres").max(100, "Nome muito longo"),
+  phoneNumber: z.string()
+    .transform(val => val.replace(/\D/g, '')) // Remove all non-digits
+    .pipe(z.string().regex(/^\d{10,15}$/, "Número de telefone inválido (deve ter 10-15 dígitos)")),
+  isActive: z.number().int().min(0).max(1).optional(),
+});
+
 // TypeScript Types
 export type Department = typeof departments.$inferSelect;
 export type InsertDepartment = z.infer<typeof insertDepartmentSchema>;
@@ -329,6 +365,9 @@ export type InsertMessageTemplate = z.infer<typeof insertMessageTemplateSchema>;
 
 export type MetaGlobalCredentials = typeof metaGlobalCredentials.$inferSelect;
 export type InsertMetaCredentials = z.infer<typeof insertMetaCredentialsSchema>;
+
+export type Contact = typeof contacts.$inferSelect;
+export type InsertContact = z.infer<typeof insertContactSchema>;
 
 // Masked version of credentials for API responses (never returns plaintext secrets)
 export interface MaskedMetaCredentials {
