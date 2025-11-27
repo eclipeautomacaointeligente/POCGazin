@@ -382,6 +382,137 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  /**
+   * POST /api/v1/admin/test-send-message
+   * Test sending a real message via Meta API using configured credentials
+   * Requires admin authentication
+   */
+  app.post('/api/v1/admin/test-send-message', authenticateAdmin, async (req, res, next) => {
+    try {
+      const { channelId, to, type, content, templateName, templateVariables, templateLanguage } = req.body;
+
+      // Validate required fields
+      if (!channelId || !to || !type) {
+        return res.status(400).json({
+          success: false,
+          error: 'Missing required fields: channelId, to, type',
+        });
+      }
+
+      // Get Meta credentials (decrypted)
+      const credentials = await storage.getMetaCredentialsDecrypted();
+      if (!credentials) {
+        return res.status(404).json({
+          success: false,
+          error: 'Meta credentials not configured. Please configure them first in Admin Settings.',
+        });
+      }
+
+      // Get channel info (includes phoneNumberId and apiKey)
+      const channel = await storage.getChannelById(channelId);
+      if (!channel) {
+        return res.status(404).json({
+          success: false,
+          error: `Channel not found: ${channelId}`,
+        });
+      }
+
+      // Build message request
+      const messageRequest: SendMessageRequest & { templateLanguage?: string } = {
+        to,
+        type: type as any,
+        content,
+        templateName,
+        templateVariables,
+        templateLanguage,
+      };
+
+      Logger.info(`[Admin Test] Sending ${type} message to ${to} via channel ${channel.name}`);
+
+      // Send message via Meta API
+      const wamid = await metaWrapper.sendMessage(
+        channel.phoneNumberId,
+        channel.apiKey,
+        messageRequest
+      );
+
+      Logger.info(`[Admin Test] Message sent successfully. WAMID: ${wamid}`);
+
+      res.json({
+        success: true,
+        message: 'Test message sent successfully',
+        data: {
+          wamid,
+          channel: channel.name,
+          to,
+          type,
+        },
+      });
+
+    } catch (error) {
+      Logger.error('[Admin Test] Error sending test message:', error);
+      next(error);
+    }
+  });
+
+  /**
+   * POST /api/v1/admin/test-webhook
+   * Test webhook payload processing (simulates receiving a webhook from Meta)
+   * Requires admin authentication
+   */
+  app.post('/api/v1/admin/test-webhook', authenticateAdmin, async (req, res, next) => {
+    try {
+      const payload = req.body;
+
+      // Get Meta credentials for signature verification
+      const credentials = await storage.getMetaCredentialsDecrypted();
+      if (!credentials) {
+        return res.status(404).json({
+          success: false,
+          error: 'Meta credentials not configured. Please configure them first in Admin Settings.',
+        });
+      }
+
+      Logger.info('[Admin Test] Processing test webhook payload');
+
+      // Parse webhook event
+      const parsedEvent = metaWrapper.parseWebhookEvent(payload);
+
+      if (!parsedEvent) {
+        return res.status(400).json({
+          success: false,
+          error: 'Failed to parse webhook payload. Invalid format or unsupported event type.',
+          payload,
+        });
+      }
+
+      Logger.info(`[Admin Test] Webhook parsed successfully. Type: ${parsedEvent.type}`);
+
+      // Return parsed result with detailed info
+      res.json({
+        success: true,
+        message: `Webhook processed successfully. Event type: ${parsedEvent.type}`,
+        data: {
+          eventType: parsedEvent.type,
+          messageId: parsedEvent.messageId,
+          timestamp: parsedEvent.timestamp,
+          status: parsedEvent.status,
+          from: parsedEvent.from,
+          phoneNumberId: parsedEvent.phoneNumberId,
+          messageType: parsedEvent.messageType,
+          content: parsedEvent.content,
+          metadata: parsedEvent.metadata,
+          errorMessage: parsedEvent.errorMessage,
+          errorCode: parsedEvent.errorCode,
+        },
+      });
+
+    } catch (error) {
+      Logger.error('[Admin Test] Error processing test webhook:', error);
+      next(error);
+    }
+  });
+
   // ========== CHANNEL ENDPOINTS (Department-scoped) ==========
 
   /**
