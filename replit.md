@@ -12,6 +12,7 @@ I prefer iterative development with small, reversible changes. Ask for confirmat
 - **Multi-tenant Architecture**: Isolated API keys and resources per department.
 - **Admin & Department Management**: CRUD interfaces for departments and channels.
 - **Message Management**: Send and receive WhatsApp messages, template management.
+- **Contacts Management**: CRUD interface for managing contacts with name and phone number, integrated with messaging page.
 - **Budget Control**: Monthly spending limits, cost reservation, and automatic blocking.
 - **Analytics Dashboard**: KPIs, interactive charts, and filterable message table for performance insights.
 - **Error Visibility**: Detailed error explanations for failed messages.
@@ -28,14 +29,15 @@ I prefer iterative development with small, reversible changes. Ask for confirmat
 - **Queue System**: BullMQ with Redis for asynchronous message processing, including a graceful fallback to synchronous processing if Redis is unavailable.
 - **API Endpoints**: Structured admin and department-specific endpoints for managing resources and sending messages.
 - **Security**: Mandatory `ADMIN_API_KEY`, API key generation with `sk_{department_slug}_{32_char_nanoid}` format, resource isolation middleware, and audit logging.
-- **Frontend**: React-based application providing login, messaging, template management, and a comprehensive analytics dashboard. It features channel selection, text/template message composition, message history, and robust filtering capabilities.
+- **Frontend**: React-based application providing login, messaging, template management, contacts management, and a comprehensive analytics dashboard. Features include channel selection, contact selector with manual/saved options, text/template message composition, message history, and robust filtering capabilities.
 
 ### Design Decisions
 - **SHA-256 Fingerprint**: For efficient API key lookup (O(1)).
 - **Bcrypt + Fingerprint**: Balances lookup speed with strong security.
-- **Department Isolation**: Enforced via middleware at every endpoint.
+- **Department Isolation**: Enforced via middleware at every endpoint, including contacts management.
 - **Queue Fallback**: Ensures system resilience even if Redis is down.
 - **Fail-Fast Security**: Prevents server startup without proper `ADMIN_API_KEY` configuration.
+- **Phone Normalization**: Brazilian phone numbers automatically normalized (13 digits → 12 digits by removing duplicate "9" at position 4).
 
 ## External Dependencies
 - **WhatsApp Business API**: For sending and receiving messages.
