@@ -12,8 +12,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { Send, MessageSquare, FileText, Clock, Check, CheckCheck, AlertCircle, Phone, Info } from "lucide-react";
-import type { CentralMessage, MessageTemplate } from "@shared/schema";
+import { Send, MessageSquare, FileText, Clock, Check, CheckCheck, AlertCircle, Phone, Info, Users } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import type { CentralMessage, MessageTemplate, Contact } from "@shared/schema";
 
 interface MessagingPageProps {
   selectedChannelId: string | null;
@@ -23,6 +25,7 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
   const { apiKey } = useAuth();
   const { toast } = useToast();
   const [recipientPhone, setRecipientPhone] = useState("");
+  const [selectedContactId, setSelectedContactId] = useState<string>("");
   const [messageContent, setMessageContent] = useState("");
   const [selectedTemplate, setSelectedTemplate] = useState<MessageTemplate | null>(null);
   const [templateVariables, setTemplateVariables] = useState<string[]>([]);
@@ -38,8 +41,14 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
     enabled: !!apiKey,
   });
 
+  const { data: contactsData } = useQuery<{ data: Contact[] }>({
+    queryKey: ['/api/v1/contacts'],
+    enabled: !!apiKey,
+  });
+
   const messages = messagesData?.data || [];
   const templates = templatesData?.data || [];
+  const contacts = contactsData?.data || [];
 
   const sendMessageMutation = useMutation({
     mutationFn: async (data: { to: string; type: string; content?: string; templateName?: string; templateVariables?: string[]; channelId?: string }) => {
@@ -165,6 +174,25 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
     return content;
   };
 
+  const handleContactSelection = (contactId: string) => {
+    setSelectedContactId(contactId);
+    if (contactId === "manual") {
+      setRecipientPhone("");
+    } else if (contactId) {
+      const contact = contacts.find(c => c.id === contactId);
+      if (contact) {
+        setRecipientPhone(contact.phoneNumber);
+      }
+    }
+  };
+
+  const formatPhoneNumber = (phone: string) => {
+    if (phone.length === 12) {
+      return `+${phone.substring(0, 2)} ${phone.substring(2, 4)} ${phone.substring(4, 9)}-${phone.substring(9)}`;
+    }
+    return phone;
+  };
+
   if (!selectedChannelId) {
     return (
       <div className="flex flex-col items-center justify-center h-full p-8">
@@ -196,18 +224,78 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
 
           <TabsContent value="text" className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Número do Destinatário</label>
-              <div className="relative">
-                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="5511999999999"
-                  value={recipientPhone}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
-                  className="pl-10 font-mono"
-                  data-testid="input-recipient-phone"
-                />
-              </div>
+              <Label htmlFor="contact-select">Destinatário</Label>
+              <Select value={selectedContactId} onValueChange={handleContactSelection}>
+                <SelectTrigger data-testid="select-contact">
+                  <SelectValue placeholder="Selecione um contato ou digite manualmente">
+                    {selectedContactId === "manual" ? (
+                      <span className="flex items-center gap-2">
+                        <Phone className="h-3 w-3" />
+                        <span>Digitar manualmente</span>
+                      </span>
+                    ) : selectedContactId ? (
+                      <span className="flex items-center gap-2">
+                        <Users className="h-3 w-3" />
+                        <span>{contacts.find(c => c.id === selectedContactId)?.name}</span>
+                      </span>
+                    ) : null}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manual" data-testid="select-contact-manual">
+                    <div className="flex items-center gap-2">
+                      <Phone className="h-3 w-3" />
+                      <span>Digitar manualmente</span>
+                    </div>
+                  </SelectItem>
+                  {contacts.map((contact) => (
+                    <SelectItem key={contact.id} value={contact.id} data-testid={`select-contact-${contact.id}`}>
+                      <div className="flex flex-col">
+                        <span className="font-medium">{contact.name}</span>
+                        <span className="text-xs text-muted-foreground font-mono">
+                          {formatPhoneNumber(contact.phoneNumber)}
+                        </span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
+
+            {selectedContactId === "manual" && (
+              <div className="space-y-2">
+                <Label htmlFor="manual-phone">Número do Telefone</Label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="manual-phone"
+                    placeholder="5543991234567"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    className="pl-10 font-mono"
+                    data-testid="input-recipient-phone"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Formato: código do país + DDD + número (ex: 5543991234567 para Brasil)
+                </p>
+              </div>
+            )}
+
+            {selectedContactId && selectedContactId !== "manual" && (
+              <div className="space-y-2">
+                <Label>Número do Telefone</Label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={formatPhoneNumber(recipientPhone)}
+                    className="pl-10 font-mono bg-muted"
+                    readOnly
+                    data-testid="input-selected-contact-phone"
+                  />
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <label className="text-sm font-medium">Mensagem</label>
               <Textarea
@@ -235,18 +323,78 @@ export default function MessagingPage({ selectedChannelId }: MessagingPageProps)
 
           <TabsContent value="template" className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Número do Destinatário</label>
-              <div className="relative">
-                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="5511999999999"
-                  value={recipientPhone}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
-                  className="pl-10 font-mono"
-                  data-testid="input-recipient-phone-template"
-                />
-              </div>
+              <Label htmlFor="contact-select-template">Destinatário</Label>
+              <Select value={selectedContactId} onValueChange={handleContactSelection}>
+                <SelectTrigger data-testid="select-contact-template">
+                  <SelectValue placeholder="Selecione um contato ou digite manualmente">
+                    {selectedContactId === "manual" ? (
+                      <span className="flex items-center gap-2">
+                        <Phone className="h-3 w-3" />
+                        <span>Digitar manualmente</span>
+                      </span>
+                    ) : selectedContactId ? (
+                      <span className="flex items-center gap-2">
+                        <Users className="h-3 w-3" />
+                        <span>{contacts.find(c => c.id === selectedContactId)?.name}</span>
+                      </span>
+                    ) : null}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manual" data-testid="select-contact-manual-template">
+                    <div className="flex items-center gap-2">
+                      <Phone className="h-3 w-3" />
+                      <span>Digitar manualmente</span>
+                    </div>
+                  </SelectItem>
+                  {contacts.map((contact) => (
+                    <SelectItem key={contact.id} value={contact.id} data-testid={`select-contact-template-${contact.id}`}>
+                      <div className="flex flex-col">
+                        <span className="font-medium">{contact.name}</span>
+                        <span className="text-xs text-muted-foreground font-mono">
+                          {formatPhoneNumber(contact.phoneNumber)}
+                        </span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
+
+            {selectedContactId === "manual" && (
+              <div className="space-y-2">
+                <Label htmlFor="manual-phone-template">Número do Telefone</Label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="manual-phone-template"
+                    placeholder="5543991234567"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    className="pl-10 font-mono"
+                    data-testid="input-recipient-phone-template"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Formato: código do país + DDD + número (ex: 5543991234567 para Brasil)
+                </p>
+              </div>
+            )}
+
+            {selectedContactId && selectedContactId !== "manual" && (
+              <div className="space-y-2">
+                <Label>Número do Telefone</Label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={formatPhoneNumber(recipientPhone)}
+                    className="pl-10 font-mono bg-muted"
+                    readOnly
+                    data-testid="input-selected-contact-phone-template"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <label className="text-sm font-medium">Selecione um Template</label>
