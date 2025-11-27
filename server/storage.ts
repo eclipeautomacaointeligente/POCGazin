@@ -39,18 +39,19 @@ function createApiKeyFingerprint(apiKey: string): string {
 }
 
 /**
- * Normalize phone number to E.164 format for Brazil
+ * Normalize phone number to E.164 format for Brazil (Meta standard)
  * - Removes spaces, hyphens, parentheses
- * - Handles duplicate country code (5543991404900 -> 554391404900)
- * - Ensures consistent format: 55 + DDD (2 digits) + number (8-9 digits)
+ * - Converts 13-digit format to 12-digit Meta format
+ * - Ensures consistent format: 55 + DDD (2 digits) + number (8 digits without extra 9)
  * 
  * Logic:
  *   1. Strip non-digits
- *   2. If 13+ digits starting with "55", take last 12 digits (removing duplicate prefix)
- *   3. If doesn't start with "55" and has 10+ digits, add "55"
+ *   2. If 13 digits starting with "55", remove the extra "9" digit (position 4)
+ *      Example: 5543991404900 -> 554391404900 (Meta format)
+ *   3. If doesn't start with "55", add country code
  * 
  * Examples:
- *   5543991404900 (13 digits) -> 554391404900 (last 12 digits)
+ *   5543991404900 (13 digits) -> 554391404900 (removes extra 9 at position 4)
  *   554391404900 (12 digits) -> 554391404900 (already correct)
  *   43991404900 (11 digits) -> 5543991404900 (adds country code)
  */
@@ -60,12 +61,15 @@ export function normalizePhoneNumber(phone: string): string {
   // Remove all non-digit characters
   let normalized = phone.replace(/\D/g, '');
   
-  // Brazilian format: 55 + DDD (2) + Number (8-9) = 12-13 digits max
-  // If we have 13+ digits starting with "55", take last 12 digits (standard format)
-  if (normalized.length >= 13 && normalized.startsWith('55')) {
-    const last12 = normalized.slice(-12);
-    console.log(`[PhoneNormalization] ${original} (${normalized.length} digits) -> ${last12} (took last 12)`);
-    normalized = last12;
+  // Brazilian mobile numbers can be:
+  // - 13 digits: 55 + DDD (2) + 9 + number (8) = user input format
+  // - 12 digits: 55 + DDD (2) + number (8) = Meta API format
+  // We normalize to Meta format (12 digits) by removing the extra "9"
+  if (normalized.length === 13 && normalized.startsWith('55')) {
+    // Remove the extra "9" at position 4 (after 55 + DDD)
+    // Example: 5543991404900 -> 554391404900
+    normalized = normalized.substring(0, 4) + normalized.substring(5);
+    console.log(`[PhoneNormalization] ${original} (13 digits) -> ${normalized} (12 digits, removed extra 9)`);
   }
   
   // Ensure it starts with country code 55
