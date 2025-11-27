@@ -70,7 +70,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -82,7 +82,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json({
         success: true,
         data: department,
-        message: 'Department created successfully. Store the API key securely - it will not be shown again!',
+        message: 'Departamento criado com sucesso. Guarde a chave API com segurança - ela não será exibida novamente!',
       });
 
     } catch (error) {
@@ -120,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!department) {
         return res.status(404).json({
           success: false,
-          error: 'Department not found',
+          error: 'Departamento não encontrado',
         });
       }
 
@@ -146,7 +146,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) {
         return res.status(404).json({
           success: false,
-          error: 'Department not found',
+          error: 'Departamento não encontrado',
         });
       }
 
@@ -173,7 +173,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!deleted) {
         return res.status(404).json({
           success: false,
-          error: 'Department not found',
+          error: 'Departamento não encontrado',
         });
       }
 
@@ -181,7 +181,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Department deleted successfully',
+        message: 'Departamento excluído com sucesso',
       });
 
     } catch (error) {
@@ -221,7 +221,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -251,7 +251,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -261,7 +261,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) {
         return res.status(404).json({
           success: false,
-          error: 'Channel not found',
+          error: 'Canal não encontrado',
         });
       }
 
@@ -288,7 +288,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!deleted) {
         return res.status(404).json({
           success: false,
-          error: 'Channel not found',
+          error: 'Canal não encontrado',
         });
       }
 
@@ -296,7 +296,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Channel deleted successfully',
+        message: 'Canal excluído com sucesso',
       });
 
     } catch (error) {
@@ -336,7 +336,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -366,7 +366,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!deleted) {
         return res.status(404).json({
           success: false,
-          error: 'Meta credentials not found',
+          error: 'Credenciais Meta não encontradas',
         });
       }
 
@@ -374,7 +374,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Meta credentials deleted successfully',
+        message: 'Credenciais Meta excluídas com sucesso',
       });
 
     } catch (error) {
@@ -395,7 +395,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!channelId || !to || !type) {
         return res.status(400).json({
           success: false,
-          error: 'Missing required fields: channelId, to, type',
+          error: 'Campos obrigatórios ausentes: channelId, to, type',
         });
       }
 
@@ -404,7 +404,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!credentials) {
         return res.status(404).json({
           success: false,
-          error: 'Meta credentials not configured. Please configure them first in Admin Settings.',
+          error: 'Credenciais Meta não configuradas. Por favor, configure-as primeiro nas Configurações do Administrador.',
         });
       }
 
@@ -440,7 +440,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Test message sent successfully',
+        message: 'Mensagem de teste enviada com sucesso',
         data: {
           wamid,
           channel: channel.phoneNumber,
@@ -469,7 +469,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!credentials) {
         return res.status(404).json({
           success: false,
-          error: 'Meta credentials not configured. Please configure them first in Admin Settings.',
+          error: 'Credenciais Meta não configuradas. Por favor, configure-as primeiro nas Configurações do Administrador.',
         });
       }
 
@@ -481,7 +481,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!parsedEvent) {
         return res.status(400).json({
           success: false,
-          error: 'Failed to parse webhook payload. Invalid format or unsupported event type.',
+          error: 'Falha ao processar payload do webhook. Formato inválido ou tipo de evento não suportado.',
           payload,
         });
       }
@@ -529,7 +529,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -597,7 +597,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) {
         return res.status(404).json({
           success: false,
-          error: 'Channel not found',
+          error: 'Canal não encontrado',
         });
       }
 
@@ -624,7 +624,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!deleted) {
         return res.status(404).json({
           success: false,
-          error: 'Channel not found',
+          error: 'Canal não encontrado',
         });
       }
 
@@ -632,7 +632,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Channel deleted successfully',
+        message: 'Canal excluído com sucesso',
       });
 
     } catch (error) {
@@ -654,7 +654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -731,7 +731,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           return res.status(400).json({
             success: false,
-            error: 'Free-form messages can only be sent within the 24-hour customer service window. Please use a template for this contact.',
+            error: 'Mensagens de texto livre só podem ser enviadas dentro da janela de atendimento de 24 horas. Por favor, use um template para este contato.',
             code: 'FREE_FORM_OUTSIDE_CSW',
           });
         }
@@ -749,14 +749,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!channel || channel.departmentId !== departmentId) {
           return res.status(400).json({
             success: false,
-            error: 'Channel not found or not owned by this department',
+            error: 'Canal não encontrado ou não pertence a este departamento',
             code: 'INVALID_CHANNEL',
           });
         }
         if (channel.isActive !== 1) {
           return res.status(400).json({
             success: false,
-            error: 'Selected channel is not active',
+            error: 'O canal selecionado não está ativo',
             code: 'CHANNEL_INACTIVE',
           });
         }
@@ -767,7 +767,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!channel) {
         return res.status(400).json({
           success: false,
-          error: 'No active channel configured for this department',
+          error: 'Nenhum canal ativo configurado para este departamento',
           code: 'NO_ACTIVE_CHANNEL',
         });
       }
@@ -943,7 +943,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -997,7 +997,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validation.success) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
+          error: 'Falha na validação',
           details: validation.error.errors,
         });
       }
@@ -1047,7 +1047,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!channelId) {
         return res.status(400).json({
           success: false,
-          error: 'Channel ID is required',
+          error: 'ID do canal é obrigatório',
         });
       }
 
@@ -1057,7 +1057,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!channel) {
         return res.status(404).json({
           success: false,
-          error: 'Channel not found',
+          error: 'Canal não encontrado',
         });
       }
 
@@ -1065,14 +1065,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (channel.departmentId !== req.departmentId) {
         return res.status(403).json({
           success: false,
-          error: 'Access denied',
+          error: 'Acesso negado',
         });
       }
 
       if (!channel.metaWabaId) {
         return res.status(400).json({
           success: false,
-          error: 'Channel does not have WABA ID configured. Please update the channel with your WhatsApp Business Account ID.',
+          error: 'O canal não tem ID WABA configurado. Por favor, atualize o canal com seu ID de conta WhatsApp Business.',
         });
       }
 
@@ -1124,7 +1124,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error('[Templates] Sync error:', error);
       res.status(500).json({
         success: false,
-        error: error.message || 'Failed to sync templates from Meta',
+        error: error.message || 'Falha ao sincronizar templates do Meta',
       });
     }
   });
@@ -1140,7 +1140,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!template) {
         return res.status(404).json({
           success: false,
-          error: 'Template not found',
+          error: 'Template não encontrado',
         });
       }
 
@@ -1148,7 +1148,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (template.departmentId !== req.departmentId) {
         return res.status(403).json({
           success: false,
-          error: 'Access denied',
+          error: 'Acesso negado',
         });
       }
 
@@ -1173,7 +1173,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!template || template.departmentId !== req.departmentId) {
         return res.status(404).json({
           success: false,
-          error: 'Template not found',
+          error: 'Template não encontrado',
         });
       }
 
@@ -1203,7 +1203,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!template || template.departmentId !== req.departmentId) {
         return res.status(404).json({
           success: false,
-          error: 'Template not found',
+          error: 'Template não encontrado',
         });
       }
 
@@ -1213,7 +1213,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         success: true,
-        message: 'Template deleted successfully',
+        message: 'Template excluído com sucesso',
       });
 
     } catch (error) {
