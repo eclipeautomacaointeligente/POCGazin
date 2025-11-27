@@ -15,6 +15,7 @@ import {
   insertWebhookConfigSchema,
   insertMessageTemplateSchema,
   insertMetaCredentialsSchema,
+  insertContactSchema,
   type SendMessageRequest,
   type SendMessageResponse,
 } from "@shared/schema";
@@ -1214,6 +1215,152 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         success: true,
         message: 'Template excluído com sucesso',
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ========== CONTACT ENDPOINTS ==========
+
+  /**
+   * POST /api/v1/contacts
+   * Create a new contact for the authenticated department
+   */
+  app.post('/api/v1/contacts', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const validation = insertContactSchema.safeParse({
+        ...req.body,
+        departmentId: req.departmentId,
+      });
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Falha na validação',
+          details: validation.error.errors,
+        });
+      }
+
+      const contact = await storage.createContact(validation.data);
+      
+      Logger.info(`Contact created: ${contact.name} (${contact.phoneNumber})`, req.departmentId);
+
+      res.status(201).json({
+        success: true,
+        data: contact,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/v1/contacts
+   * List all contacts for the authenticated department
+   */
+  app.get('/api/v1/contacts', authenticate, async (req, res, next) => {
+    try {
+      const contacts = await storage.getContactsByDepartment(req.departmentId!);
+      
+      res.json({
+        success: true,
+        data: contacts,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * GET /api/v1/contacts/:id
+   * Get specific contact details
+   */
+  app.get('/api/v1/contacts/:id', authenticate, async (req, res, next) => {
+    try {
+      const contact = await storage.getContact(req.params.id);
+      
+      if (!contact || contact.departmentId !== req.departmentId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Contato não encontrado',
+        });
+      }
+
+      res.json({
+        success: true,
+        data: contact,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * PATCH /api/v1/contacts/:id
+   * Update a contact
+   */
+  app.patch('/api/v1/contacts/:id', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const contact = await storage.getContact(req.params.id);
+      
+      if (!contact || contact.departmentId !== req.departmentId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Contato não encontrado',
+        });
+      }
+
+      const validation = insertContactSchema.partial().safeParse(req.body);
+
+      if (!validation.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'Falha na validação',
+          details: validation.error.errors,
+        });
+      }
+
+      const updated = await storage.updateContact(req.params.id, validation.data);
+
+      Logger.info(`Contact updated: ${req.params.id}`, req.departmentId);
+
+      res.json({
+        success: true,
+        data: updated,
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * DELETE /api/v1/contacts/:id
+   * Delete a contact
+   */
+  app.delete('/api/v1/contacts/:id', authenticate, auditLogger, async (req, res, next) => {
+    try {
+      const contact = await storage.getContact(req.params.id);
+      
+      if (!contact || contact.departmentId !== req.departmentId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Contato não encontrado',
+        });
+      }
+
+      await storage.deleteContact(req.params.id);
+
+      Logger.info(`Contact deleted: ${req.params.id}`, req.departmentId);
+
+      res.json({
+        success: true,
+        message: 'Contato excluído com sucesso',
       });
 
     } catch (error) {
